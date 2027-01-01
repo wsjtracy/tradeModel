@@ -1,0 +1,19 @@
+# Local cached market data (~200MB, re-downloadable via scripts/fetch_data.py)
+data/
+# Runtime logs
+logs/
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+# Secrets & local env
+.env
+.env.*
+# Temporary research artifact
+reports/champion_candidate.yaml
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
