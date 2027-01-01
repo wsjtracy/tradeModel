@@ -13,7 +13,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: daily-summary
@@ -48,8 +48,29 @@ jobs:
           python scripts/run_daily_summary.py \
             --date "$TARGET_DATE" \
             --state state/live_state.json \
+            --excel reports/daily_trading_log.xlsx \
+            --excel-url "https://github.com/wsjtracy/tradeModel/raw/main/reports/daily_trading_log.xlsx" \
             --equity 10000 \
             --risk 0.005 \
             --leverage 50 \
             --pages-url "https://wsjtracy.github.io/tradeModel/" \
             --step-summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit Excel ledger if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet reports/daily_trading_log.xlsx 2>/dev/null || [ -n "$(git status --porcelain reports/daily_trading_log.xlsx)" ]; then
+            git add reports/daily_trading_log.xlsx
+            git commit -m "chore(report): update daily trading Excel log"
+            git pull --rebase origin main || true
+            git push origin HEAD:main
+          else
+            echo "No Excel ledger change to commit."
+          fi
+
+      - name: Upload Excel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-trading-log-xlsx
+          path: reports/daily_trading_log.xlsx

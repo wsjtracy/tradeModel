@@ -11,6 +11,7 @@ Summarizes a Beijing-time (UTC+8) trading day across all monitored symbols & tim
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -218,6 +219,7 @@ def aggregate_daily_stats(
         "quiet_symbols": quiet_symbols,
         "best_trade": best_trade,
         "worst_trade": worst_trade,
+        "closed_trades": sorted(closed_all, key=lambda t: _to_utc_ts(t["exit_time"])),
         "open_now_count": open_now,
         "pending_now_count": pending_now,
     }
@@ -238,6 +240,7 @@ def build_daily_summary_embeds(
     date_label: str,
     window_desc: str,
     pages_url: str = "",
+    excel_url: str = "",
 ) -> List[Dict[str, Any]]:
     """Build polished Discord Rich Embeds for the daily summary report."""
     tot_r = float(stats["total_r"])
@@ -290,6 +293,8 @@ def build_daily_summary_embeds(
     desc = f"统计窗口: `{window_desc}` · 覆盖 `{stats['symbols_total']}` 币种 · 50x 逐仓"
     if pages_url:
         desc += f"\n📈 **[点击打开实时交互 TradingView 图表]({pages_url})**"
+    if excel_url:
+        desc += f"\n📥 **[下载每日交易台账 Excel]({excel_url})**"
 
     embeds: List[Dict[str, Any]] = [
         {
@@ -378,3 +383,215 @@ def format_daily_markdown(stats: Dict[str, Any], date_label: str, window_desc: s
         lines.append(f"今日无开单币种 ({len(stats['quiet_symbols'])}): `{'`, `'.join(stats['quiet_symbols'])}`")
 
     return "\n".join(lines)
+
+
+OVERVIEW_HEADERS = [
+    "日期(UTC+8)", "统计窗口", "开单数", "平仓数", "胜场", "负场", "胜率(%)",
+    "净收益(R)", "净盈亏($)", "累计净收益(R)", "累计净盈亏($)",
+    "实际盈亏比", "盈利因子(PF)", "计划均R:R", "均价差(%)",
+    "4H+1D净R", "1H+4H净R", "15M+1H净R", "活跃币数", "期末持仓", "期末挂单", "更新时间(UTC)",
+]
+SYMBOL_HEADERS = [
+    "日期(UTC+8)", "交易对", "开单数", "平仓数", "胜场", "负场", "胜率(%)",
+    "净收益(R)", "净盈亏($)", "实际盈亏比", "盈利因子(PF)", "计划均R:R", "均价差(%)",
+]
+TRADE_HEADERS = [
+    "日期(UTC+8)", "交易对", "周期", "方向", "入场时间(UTC+8)", "出场时间(UTC+8)",
+    "入场价", "出场价", "价差(%)", "计划R:R", "净收益(R)", "净盈亏($)", "出场原因", "目标形态",
+]
+
+
+def _read_existing_sheet_rows(wb: Any, sheet_name: str, skip_date: str) -> List[List[Any]]:
+    if sheet_name not in wb.sheetnames:
+        return []
+    ws = wb[sheet_name]
+    out: List[List[Any]] = []
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if not row or row[0] is None:
+            continue
+        if str(row[0]).strip() == skip_date:
+            continue
+        out.append(list(row))
+    return out
+
+
+def _style_sheet(
+    ws: Any,
+    headers: List[str],
+    rows: List[List[Any]],
+    sign_cols: Tuple[int, ...] = (),
+) -> None:
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    hdr_fill = PatternFill("solid", fgColor="1E293B")
+    hdr_font = Font(color="FFFFFF", bold=True, size=10)
+    zebra_fill = PatternFill("solid", fgColor="F8FAFC")
+    pos_font = Font(color="059669", bold=True, size=10)
+    neg_font = Font(color="DC2626", bold=True, size=10)
+    norm_font = Font(color="0F172A", size=10)
+    thin = Side(style="thin", color="CBD5E1")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    ws.append(headers)
+    for col_idx in range(1, len(headers) + 1):
+        c = ws.cell(row=1, column=col_idx)
+        c.fill = hdr_fill
+        c.font = hdr_font
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        c.border = border
+    ws.row_dimensions[1].height = 24
+
+    for r_offset, row_vals in enumerate(rows, start=2):
+        for col_idx, val in enumerate(row_vals, start=1):
+            c = ws.cell(row=r_offset, column=col_idx, value=val)
+            c.border = border
+            c.alignment = Alignment(horizontal="center", vertical="center")
+            if r_offset % 2 == 1:
+                c.fill = zebra_fill
+            if col_idx in sign_cols and isinstance(val, (int, float)):
+                c.font = pos_font if val > 0 else (neg_font if val < 0 else norm_font)
+            else:
+                c.font = norm_font
+
+    for col_idx, h in enumerate(headers, start=1):
+        max_len = len(str(h)) * 1.6
+        for row_vals in rows:
+            if col_idx - 1 < len(row_vals) and row_vals[col_idx - 1] is not None:
+                txt = str(row_vals[col_idx - 1])
+                if txt.startswith("="):
+                    txt = "-9999.99"
+                max_len = max(max_len, len(txt) + 2)
+        ws.column_dimensions[get_column_letter(col_idx)].width = min(max(max_len, 10), 34)
+
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{max(len(rows) + 1, 1)}"
+
+
+def update_daily_excel(
+    excel_path: Path,
+    stats: Dict[str, Any],
+    date_label: str,
+    window_desc: str,
+    tz_offset_hours: int = 8,
+) -> Path:
+    """Create or idempotently update the 3-sheet Excel daily trading ledger."""
+    from openpyxl import Workbook, load_workbook
+
+    excel_path.parent.mkdir(parents=True, exist_ok=True)
+    local_tz = timezone(timedelta(hours=tz_offset_hours))
+    now_utc_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+    if excel_path.exists():
+        wb_old = load_workbook(excel_path, data_only=False)
+        ov_rows = _read_existing_sheet_rows(wb_old, "每日总览", date_label)
+        sym_rows = _read_existing_sheet_rows(wb_old, "交易对明细", date_label)
+        tr_rows = _read_existing_sheet_rows(wb_old, "逐笔成交", date_label)
+    else:
+        ov_rows, sym_rows, tr_rows = [], [], []
+
+    # 1. Overview row (cumulative columns will be filled with fresh =SUM(...) formulas after sorting)
+    tfs = stats.get("tf_stats", {})
+    ov_rows.append([
+        date_label,
+        window_desc,
+        int(stats["opened_count"]),
+        int(stats["closed_count"]),
+        int(stats["wins"]),
+        int(stats["losses"]),
+        float(stats["win_rate_pct"]),
+        float(stats["total_r"]),
+        float(stats["total_pnl"]),
+        None,
+        None,
+        stats["payoff_ratio"] if stats["payoff_ratio"] is not None else ("∞" if stats["wins"] > 0 else "—"),
+        stats["profit_factor"] if stats["profit_factor"] is not None else ("∞" if stats["wins"] > 0 else "—"),
+        float(stats["avg_planned_rr"]),
+        float(stats["avg_move_pct"]),
+        float(tfs.get("4H+1D", {}).get("net_r", 0.0)),
+        float(tfs.get("1H+4H", {}).get("net_r", 0.0)),
+        float(tfs.get("15M+1H", {}).get("net_r", 0.0)),
+        len(stats.get("active_symbols", [])),
+        int(stats["open_now_count"]),
+        int(stats["pending_now_count"]),
+        now_utc_str,
+    ])
+    ov_rows.sort(key=lambda r: str(r[0]))
+    for idx, row in enumerate(ov_rows, start=2):
+        # Pad short historical rows if schema ever grew
+        while len(row) < len(OVERVIEW_HEADERS):
+            row.append(None)
+        row[9] = f"=SUM($H$2:H{idx})"
+        row[10] = f"=SUM($I$2:I{idx})"
+
+    # 2. Per-symbol rows (active symbols for this date)
+    for s in stats.get("active_symbols", []):
+        sym_rows.append([
+            date_label,
+            s["symbol"],
+            int(s["opened"]),
+            int(s["closed"]),
+            int(s["wins"]),
+            int(s["losses"]),
+            float(s["win_rate_pct"]),
+            float(s["net_r"]),
+            float(s["net_pnl"]),
+            s["payoff_ratio"] if s["payoff_ratio"] is not None else ("∞" if s["wins"] > 0 else "—"),
+            s["profit_factor"] if s["profit_factor"] is not None else ("∞" if s["wins"] > 0 else "—"),
+            float(s["avg_planned_rr"]),
+            float(s["avg_move_pct"]),
+        ])
+    sym_rows.sort(key=lambda r: (str(r[0]), -float(r[2] or 0), str(r[1])))
+
+    # 3. Closed trade rows for this date
+    for t in stats.get("closed_trades", []):
+        d = int(t.get("direction", 1))
+        ent_px = float(t.get("entry_price", 0.0))
+        ext_px = float(t.get("exit_price", 0.0))
+        mv_pct = round(_dir_pct(ext_px, ent_px, d), 2) if ent_px else 0.0
+        ent_local = _to_utc_ts(t["entry_time"]).astimezone(local_tz).strftime("%Y-%m-%d %H:%M")
+        ext_local = _to_utc_ts(t["exit_time"]).astimezone(local_tz).strftime("%Y-%m-%d %H:%M")
+        tr_rows.append([
+            date_label,
+            str(t["symbol"]),
+            str(t.get("tf", "")),
+            "LONG" if d > 0 else "SHORT",
+            ent_local,
+            ext_local,
+            round(ent_px, 6 if abs(ent_px) < 1 else 4),
+            round(ext_px, 6 if abs(ext_px) < 1 else 4),
+            mv_pct,
+            round(float(t.get("planned_rr", 0.0)), 2),
+            round(float(t.get("r_multiple", 0.0)), 2),
+            round(float(t.get("net_pnl", 0.0)), 2),
+            str(t.get("exit_reason", "")),
+            str(t.get("target_source", "")),
+        ])
+    tr_rows.sort(key=lambda r: (str(r[0]), str(r[5]), str(r[1])))
+
+    wb = Workbook()
+    ws_ov = wb.active
+    ws_ov.title = "每日总览"
+    _style_sheet(ws_ov, OVERVIEW_HEADERS, ov_rows, sign_cols=(8, 9, 15, 16, 17, 18))
+
+    ws_sym = wb.create_sheet("交易对明细")
+    _style_sheet(ws_sym, SYMBOL_HEADERS, sym_rows, sign_cols=(8, 9, 13))
+
+    ws_tr = wb.create_sheet("逐笔成交")
+    _style_sheet(ws_tr, TRADE_HEADERS, tr_rows, sign_cols=(9, 11, 12))
+
+    # Numeric formats for readability
+    for r in range(2, len(ov_rows) + 2):
+        for col in (8, 10, 16, 17, 18):
+            ws_ov.cell(row=r, column=col).number_format = "+0.00;-0.00;0.00"
+        for col in (9, 11):
+            ws_ov.cell(row=r, column=col).number_format = "+$#,##0.00;-$#,##0.00;$0.00"
+    for r in range(2, len(sym_rows) + 2):
+        ws_sym.cell(row=r, column=8).number_format = "+0.00;-0.00;0.00"
+        ws_sym.cell(row=r, column=9).number_format = "+$#,##0.00;-$#,##0.00;$0.00"
+    for r in range(2, len(tr_rows) + 2):
+        ws_tr.cell(row=r, column=11).number_format = "+0.00;-0.00;0.00"
+        ws_tr.cell(row=r, column=12).number_format = "+$#,##0.00;-$#,##0.00;$0.00"
+
+    wb.save(excel_path)
+    return excel_path

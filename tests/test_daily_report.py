@@ -121,3 +121,88 @@ def test_aggregate_daily_stats_and_embeds() -> None:
     md = format_daily_markdown(st, "2027-01-01", "2027-01-01 00:00 ~ 24:00 (UTC+8)")
     assert "BTCUSDT" in md and "ADAUSDT" in md and "ETHUSDT" in md
     assert "2.00" in md
+
+
+def test_update_daily_excel_idempotent_and_multi_day(tmp_path) -> None:
+    from openpyxl import load_workbook
+    from src.live.daily_report import update_daily_excel
+
+    s_utc = pd.Timestamp("2026-12-31 16:00:00+00:00")
+    e_utc = pd.Timestamp("2027-01-01 16:00:00+00:00")
+    symbols = ["BTCUSDT", "ADAUSDT"]
+    trades_d1 = [
+        {
+            "symbol": "BTCUSDT",
+            "tf": "1H+4H",
+            "direction": 1,
+            "entry_time": pd.Timestamp("2027-01-01 01:00:00+00:00"),
+            "exit_time": pd.Timestamp("2027-01-01 05:00:00+00:00"),
+            "entry_price": 50000.0,
+            "exit_price": 51000.0,
+            "net_pnl": 100.0,
+            "r_multiple": 2.0,
+            "planned_rr": 2.5,
+            "exit_reason": "TP2",
+            "target_source": "PDH",
+        },
+        {
+            "symbol": "ADAUSDT",
+            "tf": "15M+1H",
+            "direction": -1,
+            "entry_time": pd.Timestamp("2027-01-01 03:00:00+00:00"),
+            "exit_time": pd.Timestamp("2027-01-01 04:00:00+00:00"),
+            "entry_price": 0.50,
+            "exit_price": 0.505,
+            "net_pnl": -50.0,
+            "r_multiple": -1.0,
+            "planned_rr": 2.0,
+            "exit_reason": "SL",
+            "target_source": "PDL",
+        },
+    ]
+    st1 = aggregate_daily_stats(trades_d1, symbols, s_utc, e_utc)
+    xlsx = tmp_path / "daily_trading_log.xlsx"
+
+    # First write
+    update_daily_excel(xlsx, st1, "2027-01-01", "2027-01-01 00:00 ~ 24:00 (UTC+8)")
+    # Re-write same date -> must NOT duplicate
+    update_daily_excel(xlsx, st1, "2027-01-01", "2027-01-01 00:00 ~ 24:00 (UTC+8)")
+
+    wb = load_workbook(xlsx, data_only=False)
+    assert wb.sheetnames == ["每日总览", "交易对明细", "逐笔成交"]
+    assert wb["每日总览"].max_row == 2  # header + 1 day
+    assert wb["交易对明细"].max_row == 3  # header + 2 symbols
+    assert wb["逐笔成交"].max_row == 3  # header + 2 trades
+    assert wb["每日总览"]["J2"].value == "=SUM($H$2:H2)"
+    assert wb["每日总览"]["K2"].value == "=SUM($I$2:I2)"
+
+    # Add Day 2
+    trades_d2 = [
+        {
+            "symbol": "BTCUSDT",
+            "tf": "1H+4H",
+            "direction": 1,
+            "entry_time": pd.Timestamp("2027-01-02 01:00:00+00:00"),
+            "exit_time": pd.Timestamp("2027-01-02 03:00:00+00:00"),
+            "entry_price": 51000.0,
+            "exit_price": 52020.0,
+            "net_pnl": 75.0,
+            "r_multiple": 1.5,
+            "planned_rr": 2.0,
+            "exit_reason": "TP2",
+            "target_source": "PDH",
+        },
+    ]
+    st2 = aggregate_daily_stats(
+        trades_d2,
+        symbols,
+        pd.Timestamp("2027-01-01 16:00:00+00:00"),
+        pd.Timestamp("2027-01-02 16:00:00+00:00"),
+    )
+    update_daily_excel(xlsx, st2, "2027-01-02", "2027-01-02 00:00 ~ 24:00 (UTC+8)")
+    wb2 = load_workbook(xlsx, data_only=False)
+    assert wb2["每日总览"].max_row == 3
+    assert wb2["每日总览"]["A2"].value == "2027-01-01"
+    assert wb2["每日总览"]["A3"].value == "2027-01-02"
+    assert wb2["每日总览"]["J3"].value == "=SUM($H$2:H3)"
+    assert wb2["每日总览"]["K3"].value == "=SUM($I$2:I3)"

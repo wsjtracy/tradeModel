@@ -26,6 +26,7 @@ from src.live.daily_report import (
     build_daily_summary_embeds,
     format_daily_markdown,
     resolve_report_window,
+    update_daily_excel,
 )
 from src.live.monitor import get_symbol_profiles, send_discord_embeds
 from src.strategy.intraday_engine import build_intraday_features, generate_intraday_signals
@@ -57,6 +58,8 @@ def main() -> None:
     parser.add_argument("--risk", type=float, default=0.005)
     parser.add_argument("--leverage", type=int, default=50)
     parser.add_argument("--pages-url", type=str, default="", help="Published GitHub Pages URL for links")
+    parser.add_argument("--excel", type=Path, default=ROOT / "reports" / "daily_trading_log.xlsx", help="Output Excel ledger path")
+    parser.add_argument("--excel-url", type=str, default="", help="Direct download URL for Excel ledger in Discord")
     parser.add_argument("--no-discord", action="store_true", help="Print report only without sending Discord webhook")
     parser.add_argument("--step-summary", type=Path, default=None, help="Optional path to append Markdown summary (e.g. $GITHUB_STEP_SUMMARY)")
     args = parser.parse_args()
@@ -141,7 +144,11 @@ def main() -> None:
         with args.step_summary.open("a", encoding="utf-8") as f:
             f.write(md + "\n\n")
 
-    embeds = build_daily_summary_embeds(stats, date_label, window_desc, pages_url=args.pages_url)
+    if args.excel is not None:
+        update_daily_excel(args.excel, stats, date_label, window_desc)
+        print(f"Updated daily Excel ledger: {args.excel} ({args.excel.stat().st_size / 1024:.1f} KB)")
+
+    embeds = build_daily_summary_embeds(stats, date_label, window_desc, pages_url=args.pages_url, excel_url=args.excel_url)
     if not args.no_discord:
         sent = send_discord_embeds(embeds, fallback_text=md[:1850])
         print(f"Discord daily summary embed batches sent: {sent} (from {len(embeds)} embeds)")
