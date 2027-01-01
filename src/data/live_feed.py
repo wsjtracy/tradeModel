@@ -132,6 +132,52 @@ def fetch_recent_klines(symbol: str, interval: str = "1h", limit: int = 1000) ->
         return _kline_rows_to_df(rows, step)
 
 
+def fetch_klines_paginated(symbol: str, interval: str = "1h", total_bars: int = 3000) -> pd.DataFrame:
+    """Fetch up to `total_bars` closed klines backward via `endTime` pagination."""
+    global _USE_VISION_FALLBACK
+    step = INTERVAL_MS[interval]
+    mode = _data_source_mode()
+    target = max(1, int(total_bars))
+
+    all_rows: List[Any] = []
+    end_time_ms: int | None = None
+    remaining = target + 2  # small buffer for currently-forming candle dropped by _kline_rows_to_df
+
+    while remaining > 0:
+        chunk_limit = min(1000, remaining)
+        params: Dict[str, Any] = {"symbol": symbol, "interval": interval, "limit": chunk_limit}
+        if end_time_ms is not None:
+            params["endTime"] = end_time_ms
+
+        if mode == "vision" or (mode == "auto" and _USE_VISION_FALLBACK):
+            rows = _get_json_with_retries(f"{VISION_API_BASE}/api/v3/klines", params=params, timeout=15, retries=4)
+        elif mode == "fapi":
+            rows = _get_json_with_retries(f"{FAPI_BASE}/fapi/v1/klines", params=params, timeout=15, retries=3)
+        else:
+            try:
+                rows = _get_json_with_retries(f"{FAPI_BASE}/fapi/v1/klines", params=params, timeout=12, retries=2)
+            except Exception:
+                _USE_VISION_FALLBACK = True
+                rows = _get_json_with_retries(f"{VISION_API_BASE}/api/v3/klines", params=params, timeout=15, retries=4)
+
+        if not rows:
+            break
+        all_rows.extend(rows)
+        if len(rows) < chunk_limit:
+            break
+        earliest_open = min(int(r[0]) for r in rows)
+        end_time_ms = earliest_open - 1
+        remaining -= len(rows)
+
+    df = _kline_rows_to_df(all_rows, step)
+    if df.empty:
+        return df
+    df = df.drop_duplicates("open_time", keep="last").sort_values("open_time").reset_index(drop=True)
+    if len(df) > target:
+        df = df.iloc[-target:].reset_index(drop=True)
+    return df
+
+
 def fetch_premium_index(symbol: str) -> Dict[str, Any]:
     """Fetch live mark/spot price & funding rate (falls back to data-api.binance.vision ticker/price)."""
     global _USE_VISION_FALLBACK

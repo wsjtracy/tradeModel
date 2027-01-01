@@ -343,10 +343,64 @@ def render_static_tv_png(
     plt.close(fig)
 
 
-def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
-    """Write a completely self-contained multi-timeframe TradingView-dark interactive HTML chart."""
+def build_interactive_tv_html(
+    payload: Dict[str, Any],
+    out_path: Path,
+    split_data_dir: Optional[Path] = None,
+) -> None:
+    """Write a TradingView-dark interactive HTML chart.
+
+    When `split_data_dir` is provided, writes one compact JSON file per symbol under
+    `split_data_dir/<SYMBOL>.json` and embeds only a lightweight manifest + active
+    positions/signals list in `out_path` for fast lazy-loaded GitHub Pages viewing.
+    """
     attach_htf_overlays(payload)
-    data_json = json.dumps(payload, separators=(",", ":"))
+    if split_data_dir is not None:
+        split_data_dir.mkdir(parents=True, exist_ok=True)
+        tf_rank = {"4H+1D": 0, "1H+4H": 1, "15M+1H": 2}
+        active_items: List[Dict[str, Any]] = []
+        manifest_symbols: Dict[str, Any] = {}
+        for sym, s_obj in payload.get("symbols", {}).items():
+            sym_path = split_data_dir / f"{sym}.json"
+            sym_path.write_text(json.dumps(s_obj, separators=(",", ":")), encoding="utf-8")
+            tf_meta: Dict[str, Any] = {}
+            for tf_k, tf_v in s_obj.get("timeframes", {}).items():
+                candles = tf_v.get("candles", [])
+                fallback_last = candles[-1][4] if candles else None
+                tf_meta[tf_k] = {
+                    "desc": tf_v.get("desc", tf_k),
+                    "trades_count": len(tf_v.get("trades", [])),
+                }
+                for p in tf_v.get("pending", []):
+                    item = dict(p)
+                    item["sym"] = sym
+                    item["tf"] = tf_k
+                    item["role"] = tf_v.get("desc", tf_k)
+                    item["isOpen"] = (p.get("status") == "OPEN") or str(p.get("src", "")).startswith("OPEN:")
+                    if item.get("last_px") is not None:
+                        item["lastPx"] = item["last_px"]
+                    else:
+                        item["lastPx"] = fallback_last
+                    item["tfOrder"] = tf_rank.get(tf_k, 9)
+                    active_items.append(item)
+            manifest_symbols[sym] = {
+                "is_major": bool(s_obj.get("is_major", False)),
+                "loaded": False,
+                "timeframes": tf_meta,
+            }
+        active_items.sort(key=lambda x: (0 if x.get("isOpen") else 1, x.get("tfOrder", 9), x.get("sym", "")))
+        embedded_payload: Dict[str, Any] = {
+            "split_mode": True,
+            "data_dir": split_data_dir.name,
+            "updated_at_utc": payload.get("updated_at_utc", ""),
+            "active_items": active_items,
+            "symbols": manifest_symbols,
+        }
+        data_json = json.dumps(embedded_payload, separators=(",", ":"))
+    else:
+        embedded_payload = dict(payload)
+        embedded_payload["split_mode"] = False
+        data_json = json.dumps(embedded_payload, separators=(",", ":"))
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -422,6 +476,7 @@ def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
     <button class="btn" data-bars="168">Short</button>
     <button class="btn active" data-bars="360">Mid</button>
     <button class="btn" data-bars="720">Long</button>
+    <button class="btn" data-bars="2000">2000</button>
     <button class="btn" data-bars="99999">ALL</button>
   </div>
   <div class="sep"></div>
@@ -471,6 +526,10 @@ const TF_SHORT = {{"4H+1D":"4H","1H+4H":"1H","15M+1H":"15M"}};
 const TF_TITLES = {{"15M+1H":"15M → 15M+1H (山寨短线)","1H+4H":"1H → 1H+4H (主力日内)","4H+1D":"4H → 4H+1D (A++狙击)"}};
 const TF_COLOR = {{"4H+1D":"#22d3ee","1H+4H":"#f59e0b","15M+1H":"#c084fc"}};
 const syms = Object.keys(DATA.symbols);
+const LOADED_SYMS = {{}};
+if (!DATA.split_mode) {{
+  syms.forEach(s => {{ LOADED_SYMS[s] = true; }});
+}}
 let curSym = syms[0];
 let curTF = "1H+4H";
 let selectedBars = 360;
@@ -486,8 +545,26 @@ const ctx = cv.getContext('2d');
 const hud = document.getElementById('hud');
 const tip = document.getElementById('tip');
 
+async function ensureSymbolLoaded(sym) {{
+  if (!DATA.split_mode || LOADED_SYMS[sym]) return;
+  hud.innerHTML = `⏳ 正在加载 <b>${{sym}}</b> 历史K线与信号...`;
+  const v = encodeURIComponent(DATA.updated_at_utc || '');
+  const url = `${{DATA.data_dir || 'data'}}/${{sym}}.json` + (v ? `?v=${{v}}` : '');
+  try {{
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${{resp.status}}`);
+    DATA.symbols[sym] = await resp.json();
+    LOADED_SYMS[sym] = true;
+  }} catch (err) {{
+    hud.innerHTML = `<span class="r">加载 ${{sym}} 数据失败: ${{err.message || err}}</span>`;
+    throw err;
+  }}
+}}
+
 function curData() {{
+  if (!LOADED_SYMS[curSym]) return null;
   const sObj = DATA.symbols[curSym];
+  if (!sObj || !sObj.timeframes) return null;
   if (!sObj.timeframes[curTF]) {{
     curTF = sObj.timeframes["1H+4H"] ? "1H+4H" : Object.keys(sObj.timeframes)[0];
   }}
@@ -537,6 +614,11 @@ function selectTF(tf, focusTime = null) {{
   }}
   curTF = tf;
   renderTfButtons();
+  if (!LOADED_SYMS[curSym]) {{
+    renderTfPanel();
+    renderBottomDock();
+    return;
+  }}
   renderTfPanel();
   setRange(selectedBars);
   if (focusTime) {{
@@ -553,18 +635,26 @@ function selectTF(tf, focusTime = null) {{
   draw();
 }}
 
-function selectSymbolAndTF(sym, tf) {{
+async function selectSymbolAndTF(sym, tf) {{
   if (!DATA.symbols[sym]) return;
   curSym = sym;
   document.querySelectorAll('#sym-btns .btn').forEach(b => {{
     b.classList.toggle('active', b.textContent === sym.replace('USDT', ''));
   }});
+  try {{
+    await ensureSymbolLoaded(sym);
+  }} catch (_e) {{
+    return;
+  }}
   selectTF(tf);
   setRange(Math.min(selectedBars, 200));
   draw();
 }}
 
 function collectActiveItems() {{
+  if (DATA.split_mode && Array.isArray(DATA.active_items)) {{
+    return DATA.active_items;
+  }}
   const items = [];
   const tfRank = {{ "4H+1D": 0, "1H+4H": 1, "15M+1H": 2 }};
   syms.forEach(sym => {{
@@ -656,6 +746,10 @@ function renderBottomDock() {{
 function renderTfPanel() {{
   const panel = document.getElementById('tf-panel');
   panel.innerHTML = '';
+  if (!LOADED_SYMS[curSym]) {{
+    panel.innerHTML = `<div class="tf-row"><span>⏳ 正在加载 ${{curSym}} 多周期历史数据...</span></div>`;
+    return;
+  }}
   const avail = DATA.symbols[curSym].timeframes;
   ALL_TFS.forEach(tf => {{
     const row = document.createElement('div');
@@ -693,10 +787,15 @@ function initControls() {{
     b.className = 'btn' + (i === 0 ? ' active' : '');
     b.textContent = s.replace('USDT','');
     b.title = s + (DATA.symbols[s].is_major ? ' (主流)' : ' (山寨)');
-    b.onclick = () => {{
+    b.onclick = async () => {{
       document.querySelectorAll('#sym-btns .btn').forEach(x => x.classList.remove('active'));
       b.classList.add('active');
       curSym = s;
+      try {{
+        await ensureSymbolLoaded(s);
+      }} catch (_e) {{
+        return;
+      }}
       selectTF(curTF);
     }};
     sb.appendChild(b);
@@ -737,13 +836,16 @@ function initControls() {{
 }}
 
 function setRange(bars) {{
-  const n = curData().candles.length;
+  const d = curData();
+  if (!d || !d.candles) return;
+  const n = d.candles.length;
   viewCount = Math.min(bars, n);
   viewStart = Math.max(0, n - viewCount);
 }}
 
 function buildSidebar() {{
   const d = curData();
+  if (!d) return;
   const list = document.getElementById('sb-list');
   list.innerHTML = '';
   const trs = d.trades.slice().reverse();
@@ -772,7 +874,7 @@ function buildSidebar() {{
     list.appendChild(div);
   }});
 
-  trs.slice(0, 200).forEach(t => {{
+  trs.slice(0, 500).forEach(t => {{
     const div = document.createElement('div');
     div.className = 't-item';
     const win = t.pnl > 0;
@@ -803,6 +905,11 @@ function draw() {{
   const W = cv.parentElement.clientWidth, H = cv.parentElement.clientHeight;
   if (W < 50 || H < 50) return;
   const d = curData();
+  if (!d || !d.candles || !d.candles.length) {{
+    ctx.fillStyle = '#131722';
+    ctx.fillRect(0, 0, W, H);
+    return;
+  }}
   const candles = d.candles;
   const n = candles.length;
   const i0 = Math.max(0, Math.min(n - 10, viewStart));
@@ -1073,10 +1180,16 @@ window.addEventListener('mousemove', e => {{
   draw();
 }});
 window.addEventListener('resize', resize);
-initControls();
-setRange(360);
-buildSidebar();
-resize();
+(async () => {{
+  initControls();
+  try {{
+    await ensureSymbolLoaded(curSym);
+    selectTF(curTF);
+  }} catch (_e) {{
+    // error already shown in HUD
+  }}
+  resize();
+}})();
 </script>
 </body>
 </html>"""

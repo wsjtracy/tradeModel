@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from src.backtest.engine import run_backtest
-from src.data.live_feed import fetch_recent_funding, fetch_recent_klines
+from src.data.live_feed import fetch_klines_paginated, fetch_recent_funding
 from src.live.monitor import get_symbol_profiles, send_discord_embeds
 from src.live.state_tracker import advance_symbol_tf_state, build_discord_embeds, format_discord_event
 from src.research.tv_chart import build_interactive_tv_html
@@ -47,10 +47,10 @@ def _fetch_bundle(sym: str, need_15m: bool) -> Dict[str, Any]:
     err = None
     try:
         if need_15m:
-            kmap["15m"] = fetch_recent_klines(sym, interval="15m", limit=1000)
-        kmap["1h"] = fetch_recent_klines(sym, interval="1h", limit=1000)
-        kmap["4h"] = fetch_recent_klines(sym, interval="4h", limit=500)
-        kmap["1d"] = fetch_recent_klines(sym, interval="1d", limit=260)
+            kmap["15m"] = fetch_klines_paginated(sym, interval="15m", total_bars=4000)
+        kmap["1h"] = fetch_klines_paginated(sym, interval="1h", total_bars=8760)
+        kmap["4h"] = fetch_klines_paginated(sym, interval="4h", total_bars=2500)
+        kmap["1d"] = fetch_klines_paginated(sym, interval="1d", total_bars=730)
         fund = fetch_recent_funding(sym, limit=120)
     except Exception as exc:
         err = str(exc)
@@ -105,19 +105,22 @@ def main() -> None:
     parser.add_argument("--pages-url", type=str, default="", help="Published GitHub Pages URL for links")
     args = parser.parse_args()
 
-    now_utc = datetime.now(timezone.utc)
-    is_hourly = args.force_majors or (now_utc.minute < 15)
-    cfg = yaml.safe_load(CFG_PATH.read_text(encoding="utf-8"))
-    symbols = cfg["symbols"]["primary"] + cfg["symbols"]["cross_asset"]
-    sym_meta = {s: get_symbol_profiles(cfg, s) for s in symbols}
-
     if args.state.exists():
         raw_state = json.loads(args.state.read_text(encoding="utf-8"))
     else:
         raw_state = {"entries": {}, "meta": {}}
     entries: Dict[str, Any] = dict(raw_state.get("entries", {}))
 
-    print(f"[{now_utc.strftime('%Y-%m-%d %H:%M UTC')}] Fetching live candles for {len(symbols)} coins | is_hourly={is_hourly}")
+    now_utc = datetime.now(timezone.utc)
+    cur_utc_hour = now_utc.strftime("%Y-%m-%d %H")
+    last_hourly = str(raw_state.get("meta", {}).get("last_hourly_utc_hour", ""))
+    is_hourly = args.force_majors or (last_hourly != cur_utc_hour)
+
+    cfg = yaml.safe_load(CFG_PATH.read_text(encoding="utf-8"))
+    symbols = cfg["symbols"]["primary"] + cfg["symbols"]["cross_asset"]
+    sym_meta = {s: get_symbol_profiles(cfg, s) for s in symbols}
+
+    print(f"[{now_utc.strftime('%Y-%m-%d %H:%M UTC')}] Fetching paginated candles for {len(symbols)} coins | is_hourly={is_hourly}")
     bundles: Dict[str, Dict[str, Any]] = {}
     with ThreadPoolExecutor(max_workers=6) as pool:
         futs = {
@@ -186,9 +189,9 @@ def main() -> None:
                 p = updated_entry["pending"]
                 active_summary.append({"symbol": sym, "tf": tf_label, "status": "PENDING", "dir": "LONG" if p["dir"] > 0 else "SHORT", "entry": p["entry_price"], "sl": p["stop_price"], "tp": p["tp2_price"], "rr": p["planned_rr"]})
 
-            # Build interactive TradingView chart payload from the SAME already-fetched data
+            # Build interactive TradingView chart payload from the SAME already-fetched data (full history!)
             res = run_backtest(sym, feat, sigs, fund, c, initial_equity=10_000.0)
-            sub_feat = feat.iloc[-720:].reset_index(drop=True)
+            sub_feat = feat.reset_index(drop=True)
             dt_to_idx = {ts: i for i, ts in enumerate(sub_feat["datetime"])}
             t_min = sub_feat["datetime"].iloc[0]
 
@@ -316,15 +319,18 @@ def main() -> None:
         "meta": {
             "updated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
             "is_hourly": is_hourly,
+            "last_hourly_utc_hour": cur_utc_hour if is_hourly else last_hourly,
             "active_count": len(active_summary),
         },
     }
     args.state.write_text(json.dumps(new_state, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # Build GitHub Pages site/
+    # Build GitHub Pages site/ with split per-symbol lazy-loaded JSON
     args.site_dir.mkdir(parents=True, exist_ok=True)
     html_path = args.site_dir / "index.html"
-    build_interactive_tv_html(html_payload, html_path)
+    data_dir = args.site_dir / "data"
+    build_interactive_tv_html(html_payload, html_path, split_data_dir=data_dir)
+    total_json_kb = sum(p.stat().st_size for p in data_dir.glob("*.json")) / 1024 if data_dir.exists() else 0.0
     (args.site_dir / "status.json").write_text(
         json.dumps(
             {
@@ -339,7 +345,7 @@ def main() -> None:
     )
 
     print(f"Processed {len(entries)} (symbol, tf) pairs | events={len(all_events)} | active={len(active_summary)}")
-    print(f"Built live TradingView HTML: {html_path} ({html_path.stat().st_size / 1024:.0f} KB)")
+    print(f"Built live TradingView HTML: {html_path} ({html_path.stat().st_size / 1024:.0f} KB) + {data_dir} ({total_json_kb / 1024:.2f} MB across {len(list(data_dir.glob('*.json')))} files)")
 
     # Send Discord Rich Embeds (includes SL/TP highlight cards + FULL active signal overview board!)
     now_utc_str = now_utc.strftime("%Y-%m-%d %H:%M UTC")

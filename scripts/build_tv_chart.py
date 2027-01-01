@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 from src.backtest.engine import run_backtest
 from src.data.downloader import load_symbol_data
-from src.data.live_feed import fetch_recent_funding, fetch_recent_klines
+from src.data.live_feed import fetch_klines_paginated, fetch_recent_funding, fetch_recent_klines
 from src.live.monitor import get_symbol_profiles
 from src.research.tv_chart import attach_htf_overlays, build_interactive_tv_html, render_static_tv_png
 from src.strategy.intraday_engine import build_intraday_features, generate_intraday_signals
@@ -58,7 +58,7 @@ def _fetch_chart_bundle(sym: str, need_15m: bool, use_live: bool) -> Dict[str, A
     if use_live:
         try:
             if need_15m:
-                kmap["15m"] = fetch_recent_klines(sym, interval="15m", limit=1000)
+                kmap["15m"] = fetch_klines_paginated(sym, interval="15m", total_bars=2500)
             kmap["1h"] = _merge_live(kmap.get("1h"), fetch_recent_klines(sym, interval="1h", limit=1000))
             kmap["4h"] = _merge_live(kmap.get("4h"), fetch_recent_klines(sym, interval="4h", limit=600))
             kmap["1d"] = _merge_live(kmap.get("1d"), fetch_recent_klines(sym, interval="1d", limit=300))
@@ -71,7 +71,7 @@ def _fetch_chart_bundle(sym: str, need_15m: bool, use_live: bool) -> Dict[str, A
     return {"symbol": sym, "kmap": kmap, "funding": fund}
 
 
-def build_all_tv_charts(use_live: bool = True, max_history_bars: int = 1000) -> None:
+def build_all_tv_charts(use_live: bool = True, max_history_bars: int = 2500) -> None:
     cfg = yaml.safe_load(CFG_PATH.read_text(encoding="utf-8"))
     symbols = cfg["symbols"]["primary"] + cfg["symbols"]["cross_asset"]
     sym_meta = {s: get_symbol_profiles(cfg, s) for s in symbols}

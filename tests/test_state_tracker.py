@@ -352,3 +352,87 @@ def test_interactive_html_tf_buttons_and_sync(tmp_path) -> None:
     assert "function selectSymbolAndTF(" in html
     assert "当前持仓与活跃信号" in html
     assert '"status":"OPEN"' in html
+
+
+def test_fetch_klines_paginated_dedup_and_order(monkeypatch) -> None:
+    import src.data.live_feed as lf
+
+    step = 3_600_000
+    base_ms = 1704067200000
+
+    def _row(i: int):
+        t = base_ms + i * step
+        return [t, "100", "105", "99", "102", "10", t + step - 1, "1020", 5, "6", "612", "0"]
+
+    calls = []
+
+    def _fake_get(url, params, timeout=15, retries=4):
+        calls.append(dict(params))
+        if "endTime" not in params:
+            # First page: newest 1000 bars (indices 200..1199)
+            return [_row(i) for i in range(200, 1200)]
+        # Second page: overlapping bars (indices 0..204)
+        return [_row(i) for i in range(0, 205)]
+
+    monkeypatch.setattr(lf, "_get_json_with_retries", _fake_get)
+    monkeypatch.setattr(lf, "_data_source_mode", lambda: "vision")
+
+    df = lf.fetch_klines_paginated("BTCUSDT", interval="1h", total_bars=1200)
+    assert len(calls) == 2
+    assert len(df) == 1200
+    assert df["open_time"].is_monotonic_increasing
+    assert df["open_time"].is_unique
+    assert int(df["open_time"].iloc[0]) == base_ms
+    assert int(df["open_time"].iloc[-1]) == base_ms + 1199 * step
+
+
+def test_interactive_html_split_json_mode(tmp_path) -> None:
+    import json
+    from src.research.tv_chart import build_interactive_tv_html
+
+    sample_tf = lambda desc, px: {
+        "desc": desc,
+        "candles": [["2027-01-01 00:00", px, px + 2.0, px - 1.0, px + 1.0, 1000.0]],
+        "trades": [],
+        "pending": [],
+        "levels": {"pdh": px + 3.0, "pdl": px - 2.0, "asia_hi": px + 2.0, "asia_lo": px - 1.0, "dow": "BULL", "wave_phase": "W3_IMPULSE"},
+    }
+    payload = {
+        "updated_at_utc": "2027-01-01 20:00 UTC",
+        "symbols": {
+            "BTCUSDT": {
+                "is_major": True,
+                "timeframes": {
+                    "1H+4H": {
+                        **sample_tf("主力日内", 100.0),
+                        "pending": [{"status": "OPEN", "dir": 1, "entry": 100.0, "last_px": 101.0, "sl": 99.0, "tp2": 103.0, "rr": 3.0, "src": "OPEN:PDH"}],
+                    },
+                    "4H+1D": sample_tf("A++狙击", 100.0),
+                },
+            },
+            "ADAUSDT": {
+                "is_major": False,
+                "timeframes": {
+                    "15M+1H": sample_tf("山寨短线", 0.5),
+                    "1H+4H": sample_tf("主力日内", 0.5),
+                    "4H+1D": sample_tf("A++狙击", 0.5),
+                },
+            },
+        },
+    }
+    data_dir = tmp_path / "data"
+    index_path = tmp_path / "index.html"
+    build_interactive_tv_html(payload, index_path, split_data_dir=data_dir)
+
+    btc_json = data_dir / "BTCUSDT.json"
+    ada_json = data_dir / "ADAUSDT.json"
+    assert btc_json.exists() and ada_json.exists()
+    btc_obj = json.loads(btc_json.read_text(encoding="utf-8"))
+    assert "candles" in btc_obj["timeframes"]["1H+4H"]
+    assert "htf_overlays" in btc_obj["timeframes"]["1H+4H"]
+
+    html = index_path.read_text(encoding="utf-8")
+    assert '"split_mode":true' in html
+    assert "async function ensureSymbolLoaded(" in html
+    assert '"active_items"' in html
+    assert '"candles":' not in html
