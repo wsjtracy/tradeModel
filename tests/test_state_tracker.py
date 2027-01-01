@@ -274,3 +274,31 @@ def test_discord_embeds_highlight_sltp_and_show_all_active() -> None:
     assert "-1.00%" in lc_embeds[1]["fields"][1]["value"]
     assert "+3.00%" in lc_embeds[1]["fields"][2]["value"]
     assert "+3.00%" in lc_embeds[2]["fields"][0]["value"]
+
+
+def test_interactive_html_tf_buttons_and_sync(tmp_path) -> None:
+    from src.research.tv_chart import build_interactive_tv_html
+
+    sample_tf = lambda desc: {
+        "desc": desc,
+        "candles": [["2027-01-01 00:00", 100.0, 102.0, 99.0, 101.0, 1000.0]],
+        "trades": [],
+        "pending": [],
+        "levels": {"pdh": 103.0, "pdl": 98.0, "asia_hi": 102.0, "asia_lo": 99.0, "dow": "BULL", "wave_phase": "W3_IMPULSE"},
+    }
+    payload = {
+        "symbols": {
+            "BTCUSDT": {"is_major": True, "timeframes": {"1H+4H": sample_tf("主力日内"), "4H+1D": sample_tf("A++狙击")}},
+            "ADAUSDT": {"is_major": False, "timeframes": {"15M+1H": sample_tf("山寨短线"), "1H+4H": sample_tf("主力日内"), "4H+1D": sample_tf("A++狙击")}},
+        }
+    }
+    out = tmp_path / "chart.html"
+    build_interactive_tv_html(payload, out)
+    html = out.read_text(encoding="utf-8")
+    assert 'id="tf-btns"' in html
+    assert "function selectTF(" in html
+    assert "function renderTfButtons(" in html
+    assert '"15M+1H"' in html and '"1H+4H"' in html and '"4H+1D"' in html
+    assert "15M → 15M+1H" in html
+    assert "1H → 1H+4H" in html
+    assert "4H → 4H+1D" in html

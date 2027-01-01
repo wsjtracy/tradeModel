@@ -400,6 +400,8 @@ def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
   <span class="brand">TV MTF Signals · 50x</span>
   <div id="sym-btns" style="display:flex;gap:4px;flex-wrap:wrap;"></div>
   <div class="sep"></div>
+  <div id="tf-btns" style="display:flex;gap:4px;" title="周期切换：15M=15M+1H / 1H=1H+4H / 4H=4H+1D"></div>
+  <div class="sep"></div>
   <div id="rng-btns" style="display:flex;gap:4px;">
     <button class="btn" data-bars="168">Short</button>
     <button class="btn active" data-bars="360">Mid</button>
@@ -436,14 +438,17 @@ def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
 <script>
 const DATA = {data_json};
 const ALL_TFS = ["4H+1D", "1H+4H", "15M+1H"];
+const BTN_TFS = ["15M+1H", "1H+4H", "4H+1D"];
 const TF_SHORT = {{"4H+1D":"4H","1H+4H":"1H","15M+1H":"15M"}};
+const TF_TITLES = {{"15M+1H":"15M → 15M+1H (山寨短线)","1H+4H":"1H → 1H+4H (主力日内)","4H+1D":"4H → 4H+1D (A++狙击)"}};
 const TF_COLOR = {{"4H+1D":"#22d3ee","1H+4H":"#f59e0b","15M+1H":"#c084fc"}};
 const syms = Object.keys(DATA.symbols);
 let curSym = syms[0];
 let curTF = "1H+4H";
+let selectedBars = 360;
 let viewStart = 0, viewCount = 360;
 let showBoxes = true, showLvls = true, showHTF = true;
-let isDrag = false, dragX = 0, dragStart = 0;
+let isDrag = false, dragX = 0, dragStart = 0, downX = 0, downY = 0;
 let mouseX = -1, mouseY = -1;
 let hitTrades = [];
 
@@ -476,6 +481,48 @@ function fmtPct(v, dp = 2) {{
   return (v >= 0 ? '+' : '') + v.toFixed(dp) + '%';
 }}
 
+function renderTfButtons() {{
+  const box = document.getElementById('tf-btns');
+  if (!box) return;
+  box.innerHTML = '';
+  const avail = DATA.symbols[curSym].timeframes;
+  BTN_TFS.forEach(tf => {{
+    const b = document.createElement('button');
+    const exists = !!avail[tf];
+    b.className = 'btn' + (curTF === tf ? ' active' : '');
+    b.dataset.tf = tf;
+    b.textContent = TF_SHORT[tf] || tf;
+    b.title = TF_TITLES[tf] || tf;
+    b.disabled = !exists;
+    if (exists) {{
+      b.onclick = () => selectTF(tf);
+    }}
+    box.appendChild(b);
+  }});
+}}
+
+function selectTF(tf, focusTime = null) {{
+  const avail = DATA.symbols[curSym].timeframes;
+  if (!avail[tf]) {{
+    tf = avail["1H+4H"] ? "1H+4H" : Object.keys(avail)[0];
+  }}
+  curTF = tf;
+  renderTfButtons();
+  renderTfPanel();
+  setRange(selectedBars);
+  if (focusTime) {{
+    const cs = curData().candles;
+    const targetKey = String(focusTime).slice(0, 16);
+    let idx = cs.findIndex(c => c[0] >= targetKey);
+    if (idx < 0) idx = Math.max(0, cs.length - 1);
+    const n = cs.length;
+    viewCount = Math.min(Math.max(selectedBars, 200), n);
+    viewStart = Math.max(0, Math.min(n - viewCount, idx - Math.floor(viewCount * 0.45)));
+  }}
+  buildSidebar();
+  draw();
+}}
+
 function renderTfPanel() {{
   const panel = document.getElementById('tf-panel');
   panel.innerHTML = '';
@@ -483,9 +530,10 @@ function renderTfPanel() {{
   ALL_TFS.forEach(tf => {{
     const row = document.createElement('div');
     const tObj = avail[tf];
+    const tfTag = `<span class="tf-pill ${{pillCls(tf)}}">${{TF_SHORT[tf]}}</span> <span style="color:#64748b;font-size:10.5px;">(${{tf}})</span>`;
     if (!tObj) {{
       row.className = 'tf-row row-disabled';
-      row.innerHTML = `<span class="tf-pill ${{pillCls(tf)}}">${{tf}}</span><span class="tf-role">山寨短线</span><span>主流币未启用该周期（点击切换山寨币查看）</span>`;
+      row.innerHTML = `${{tfTag}}<span class="tf-role">山寨短线</span><span>主流币未启用该周期（点击切换山寨币查看）</span>`;
       panel.appendChild(row);
       return;
     }}
@@ -497,19 +545,13 @@ function renderTfPanel() {{
       ? pend.map(p => `<span class="tf-live">● ${{p.dir>0?'▲多':'▼空'}} ${{fmtPx(p.entry)}} (${{p.rr.toFixed(2)}}R · ${{p.src}})</span>`).join(' &nbsp; ')
       : '<span style="color:#64748b">当前无活跃挂单</span>';
     row.className = 'tf-row' + (curTF === tf ? ' row-active' : '');
-    row.innerHTML = `<span class="tf-pill ${{pillCls(tf)}}">${{tf}}</span>`
+    row.innerHTML = tfTag
       + `<span class="tf-role">${{tObj.desc || tf}}</span>`
       + `<span class="tf-htf">大级别: <b>${{tObj.levels.dow}} | ${{tObj.levels.wave_phase}}</b></span>`
       + `<span class="tf-stat">${{trs.length}}笔 · WR ${{wr}}%</span>`
       + `<span>${{liveHtml}}</span>`
       + (curTF === tf ? `<span style="margin-left:auto;color:#38bdf8;font-weight:700">◀ 当前主图</span>` : `<span style="margin-left:auto;color:#64748b">点击切换</span>`);
-    row.onclick = () => {{
-      curTF = tf;
-      renderTfPanel();
-      setRange(viewCount);
-      buildSidebar();
-      draw();
-    }};
+    row.onclick = () => selectTF(tf);
     panel.appendChild(row);
   }});
 }}
@@ -525,11 +567,7 @@ function initControls() {{
       document.querySelectorAll('#sym-btns .btn').forEach(x => x.classList.remove('active'));
       b.classList.add('active');
       curSym = s;
-      if (!DATA.symbols[curSym].timeframes[curTF]) curTF = "1H+4H";
-      renderTfPanel();
-      setRange(viewCount);
-      buildSidebar();
-      draw();
+      selectTF(curTF);
     }};
     sb.appendChild(b);
   }});
@@ -537,13 +575,15 @@ function initControls() {{
     b.onclick = () => {{
       document.querySelectorAll('#rng-btns .btn').forEach(x => x.classList.remove('active'));
       b.classList.add('active');
-      setRange(parseInt(b.dataset.bars));
+      selectedBars = parseInt(b.dataset.bars);
+      setRange(selectedBars);
       draw();
     }};
   }});
   document.getElementById('toggle-boxes').onclick = (e) => {{ showBoxes = !showBoxes; e.target.classList.toggle('active', showBoxes); draw(); }};
   document.getElementById('toggle-lvls').onclick = (e) => {{ showLvls = !showLvls; e.target.classList.toggle('active', showLvls); draw(); }};
   document.getElementById('toggle-htf').onclick = (e) => {{ showHTF = !showHTF; e.target.classList.toggle('htf-on', showHTF); draw(); }};
+  renderTfButtons();
   renderTfPanel();
 }}
 
@@ -559,7 +599,7 @@ function buildSidebar() {{
   list.innerHTML = '';
   const trs = d.trades.slice().reverse();
   const wins = trs.filter(t => t.pnl > 0).length;
-  document.getElementById('sb-title').innerHTML = `<span class="tf-pill ${{pillCls(curTF)}}">${{curTF}}</span> ${{curSym.replace('USDT','')}}`;
+  document.getElementById('sb-title').innerHTML = `<span class="tf-pill ${{pillCls(curTF)}}">${{TF_SHORT[curTF]}} (${{curTF}})</span> ${{curSym.replace('USDT','')}}`;
   document.getElementById('sb-stat').textContent = `${{trs.length}}笔 · WR ${{trs.length ? (wins/trs.length*100).toFixed(0) : 0}}%`;
 
   const allLive = [];
@@ -573,7 +613,13 @@ function buildSidebar() {{
     const slPct = (p.sl_pct != null) ? p.sl_pct : dirPct(p.sl, p.entry, p.dir);
     const tpPct = (p.tp_pct != null) ? p.tp_pct : dirPct(p.tp2, p.entry, p.dir);
     div.innerHTML = `<div><span class="tf-pill ${{pillCls(p.tf)}}">${{p.tf}}</span> <span class="${{dc}}">${{p.dir > 0 ? '▲ LONG' : '▼ SHORT'}}</span> <span style="color:#fde047">[LIVE]</span><div class="t-sub">Limit ${{fmtPx(p.entry)}} · ${{p.src}}</div></div><div style="text-align:right;color:#fde047"><b>${{p.rr.toFixed(2)}}R</b><div class="t-sub">SL (${{fmtPct(slPct, 2)}}) / TP (${{fmtPct(tpPct, 2)}})</div></div>`;
-    div.onclick = () => {{ setRange(168); draw(); }};
+    div.onclick = () => {{
+      if (p.tf && p.tf !== curTF) {{
+        selectTF(p.tf);
+      }}
+      setRange(168);
+      draw();
+    }};
     list.appendChild(div);
   }});
 
@@ -805,7 +851,7 @@ function draw() {{
     ctx.fillText(`LIVE [${{p.pLbl}}] ${{p.dir>0?'LONG':'SHORT'}} ${{fmtPx(p.entry)}} (${{p.rr.toFixed(2)}}R)`, x1 + 4, yE - 5);
   }});
 
-  const roleBadge = `<span class="tf-pill ${{pillCls(curTF)}}">${{curTF}} · ${{d.desc}}</span>`;
+  const roleBadge = `<span class="tf-pill ${{pillCls(curTF)}}">${{TF_SHORT[curTF]}} (${{curTF}}) · ${{d.desc}}</span>`;
   if (mouseX >= padL && mouseX <= W - padR && mouseY >= padT && mouseY <= H - padB) {{
     ctx.save(); ctx.setLineDash([4,4]); ctx.strokeStyle = 'rgba(148,163,184,0.45)';
     ctx.beginPath(); ctx.moveTo(mouseX, padT); ctx.lineTo(mouseX, H - padB); ctx.stroke();
@@ -847,8 +893,25 @@ cv.addEventListener('wheel', e => {{
   viewStart = Math.max(0, Math.min(n - viewCount, right - viewCount));
   draw();
 }}, {{passive: false}});
-cv.addEventListener('mousedown', e => {{ isDrag = true; dragX = e.clientX; dragStart = viewStart; }});
-window.addEventListener('mouseup', () => isDrag = false);
+cv.addEventListener('mousedown', e => {{ isDrag = true; dragX = e.clientX; downX = e.clientX; downY = e.clientY; dragStart = viewStart; }});
+window.addEventListener('mouseup', e => {{
+  const wasClick = isDrag && Math.hypot(e.clientX - downX, e.clientY - downY) < 5;
+  isDrag = false;
+  if (wasClick) {{
+    const rect = cv.getBoundingClientRect();
+    const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+    if (cx >= 0 && cx <= rect.width && cy >= 0 && cy <= rect.height) {{
+      let best = null, bd = 24;
+      hitTrades.forEach(h => {{
+        const md = Math.min(Math.hypot(cx - h.xe, cy - h.ye), Math.hypot(cx - h.xx, cy - h.yx));
+        if (md < bd) {{ bd = md; best = h.t; }}
+      }});
+      if (best && best.tf && best.tf !== curTF) {{
+        selectTF(best.tf, best.et);
+      }}
+    }}
+  }}
+}});
 window.addEventListener('mousemove', e => {{
   const rect = cv.getBoundingClientRect();
   mouseX = e.clientX - rect.left; mouseY = e.clientY - rect.top;
