@@ -14,9 +14,38 @@ import pandas as pd
 
 from src.strategy.risk_manager import compute_liq_price, size_position
 
+# Discord embed palette
+COLOR_LONG = 0x00E676       # TradingView bright green
+COLOR_SHORT = 0xFF5252      # TradingView bright red
+COLOR_SL_TP = 0xFFB300      # Amber/gold highlight for SL/TP changes
+COLOR_BOARD = 0x2962FF      # TradingView blue for full active overview board
+COLOR_MUTED = 0x78909C      # Slate gray for cancel/expired
+
 
 def _fmt_px(px: float) -> str:
     return f"{px:,.6f}" if abs(px) < 1 else (f"{px:,.4f}" if abs(px) < 10 else f"{px:,.2f}")
+
+
+def _chunk_lines_to_fields(title_prefix: str, lines: List[str], max_chars: int = 960) -> List[Dict[str, Any]]:
+    """Split lines into Discord embed fields safely under the 1024-char limit."""
+    if not lines:
+        return []
+    fields: List[Dict[str, Any]] = []
+    buf = ""
+    part = 1
+    for ln in lines:
+        cand = f"{buf}\n{ln}" if buf else ln
+        if len(cand) > max_chars and buf:
+            name = title_prefix if part == 1 else f"{title_prefix} ({part})"
+            fields.append({"name": name, "value": buf, "inline": False})
+            buf = ln[:max_chars]
+            part += 1
+        else:
+            buf = cand
+    if buf:
+        name = title_prefix if part == 1 else f"{title_prefix} ({part})"
+        fields.append({"name": name, "value": buf, "inline": False})
+    return fields
 
 
 def advance_symbol_tf_state(
@@ -70,6 +99,7 @@ def advance_symbol_tf_state(
 
     open_times = feat_df["open_time"].to_numpy(dtype=np.int64)
     latest_open_time = int(open_times[-1])
+    latest_close = float(feat_df["close"].iloc[-1])
 
     # On first boot (no prior state), start from the latest closed bar to avoid flooding old alerts
     if last_ts <= 0:
@@ -77,7 +107,22 @@ def advance_symbol_tf_state(
     else:
         bar_indices = [int(i) for i in np.where(open_times > last_ts)[0]]
 
+    # Clear transient per-run flags before processing new bars
+    if pos is not None:
+        pos["sl_changed_this_bar"] = False
+        pos["tp_changed_this_bar"] = False
+
     if not bar_indices:
+        # Still refresh live price metrics for the full overview board
+        if pos is not None:
+            d = int(pos["dir"])
+            r_dist = max(float(pos["risk_dist"]), 1e-12)
+            pos["last_price"] = latest_close
+            pos["unrealized_r"] = round(((latest_close - float(pos["entry_price"])) * d) / r_dist, 2)
+        if pending is not None:
+            pending["last_price"] = latest_close
+            pending["distance_to_fill_pct"] = round(((latest_close - float(pending["entry_price"])) / max(float(pending["entry_price"]), 1e-12)) * 100.0, 2)
+            pending["expiry_remaining"] = max(0, limit_expiry - int(pending.get("age_bars", 0)))
         return {
             "last_processed_open_time": last_ts,
             "pending": pending,
@@ -135,7 +180,6 @@ def advance_symbol_tf_state(
                 })
                 pending = None
             elif (d > 0 and b_l < ent_px) or (d < 0 and b_h > ent_px):
-                # Limit order filled (Maker)
                 plan = size_position(
                     equity=equity,
                     direction=d,
@@ -156,6 +200,7 @@ def advance_symbol_tf_state(
                 margin_usd = plan.isolated_margin if plan else (risk_usd / max(r_dist / max(ent_px, 1e-12), 1e-6)) / leverage
                 notional = plan.notional if plan else margin_usd * leverage
                 qty = notional / max(ent_px, 1e-12)
+                tp2_val = float(pending["tp2_price"])
                 pos = {
                     "dir": d,
                     "tier": pending["tier"],
@@ -165,7 +210,13 @@ def advance_symbol_tf_state(
                     "entry_price": ent_px,
                     "init_sl": sl_px,
                     "cur_sl": sl_px,
-                    "tp2_price": float(pending["tp2_price"]),
+                    "last_old_sl": sl_px,
+                    "sl_move_count": 0,
+                    "sl_changed_this_bar": False,
+                    "init_tp": tp2_val,
+                    "cur_tp": tp2_val,
+                    "tp2_price": tp2_val,
+                    "tp_changed_this_bar": False,
                     "risk_dist": r_dist,
                     "qty": qty,
                     "notional": notional,
@@ -176,6 +227,8 @@ def advance_symbol_tf_state(
                     "bars_held": 0,
                     "mfe_r": 0.0,
                     "best_px": ent_px,
+                    "last_price": b_c,
+                    "unrealized_r": round(((b_c - ent_px) * d) / max(r_dist, 1e-12), 2),
                     "trail_active": False,
                     "filled_this_bar": True,
                 }
@@ -189,7 +242,7 @@ def advance_symbol_tf_state(
                     "bar_time": b_dt,
                     "entry_price": ent_px,
                     "stop_price": sl_px,
-                    "tp_price": float(pos["tp2_price"]),
+                    "tp_price": tp2_val,
                     "rr": float(pos["planned_rr"]),
                     "target_source": pos["target_source"],
                     "est_liq": round(compute_liq_price(ent_px, d, leverage, mmr), 6),
@@ -226,7 +279,6 @@ def advance_symbol_tf_state(
             r_dist = max(float(pos["risk_dist"]), 1e-12)
             pos["bars_held"] = int(pos.get("bars_held", 0)) + 1
 
-            # Update MFE
             if d > 0:
                 pos["mfe_r"] = max(float(pos["mfe_r"]), (b_h - pos["entry_price"]) / r_dist)
             else:
@@ -280,7 +332,6 @@ def advance_symbol_tf_state(
                 })
                 pos = None
             elif exit_mode == "dynamic_partial_trail":
-                # Monotonic Chandelier / Swing trailing stop update -> emit SL_TP_UPDATED
                 pos["best_px"] = max(float(pos["best_px"]), b_h) if d > 0 else min(float(pos["best_px"]), b_l)
                 was_active = bool(pos.get("trail_active", False))
                 if not was_active and trail_activate_r > 0 and float(pos["mfe_r"]) >= trail_activate_r:
@@ -303,9 +354,11 @@ def advance_symbol_tf_state(
                     )
                     if improved:
                         move_pct = abs(cand_sl - old_sl) / max(float(pos["entry_price"]), 1e-12)
-                        # Emit alert on activation OR when SL tightens by >= 0.08% to avoid spam
                         if (not was_active) or move_pct >= 0.0008:
+                            pos["last_old_sl"] = old_sl
                             pos["cur_sl"] = float(cand_sl)
+                            pos["sl_move_count"] = int(pos.get("sl_move_count", 0)) + 1
+                            pos["sl_changed_this_bar"] = True
                             locked_r = ((cand_sl - float(pos["entry_price"])) * d) / r_dist
                             events.append({
                                 "event": "SL_TP_UPDATED",
@@ -316,9 +369,13 @@ def advance_symbol_tf_state(
                                 "direction": "LONG" if d > 0 else "SHORT",
                                 "bar_time": b_dt,
                                 "entry_price": float(pos["entry_price"]),
+                                "current_price": b_c,
                                 "old_sl": old_sl,
                                 "new_sl": float(cand_sl),
+                                "sl_change_pct": round(move_pct * 100.0, 2),
+                                "sl_move_count": int(pos["sl_move_count"]),
                                 "tp_price": float(pos["tp2_price"]),
+                                "tp_changed": False,
                                 "locked_r": round(locked_r, 2),
                                 "mfe_r": round(float(pos["mfe_r"]), 2),
                                 "activated": not was_active,
@@ -363,6 +420,9 @@ def advance_symbol_tf_state(
                         "placed_open_time": b_open_t,
                         "placed_time": b_dt,
                         "age_bars": 0,
+                        "last_price": b_c,
+                        "distance_to_fill_pct": round(((b_c - ent_px) / max(ent_px, 1e-12)) * 100.0, 2),
+                        "expiry_remaining": limit_expiry,
                     }
                     events.append({
                         "event": "NEW_SIGNAL",
@@ -373,6 +433,7 @@ def advance_symbol_tf_state(
                         "direction": "LONG" if sd > 0 else "SHORT",
                         "bar_time": b_dt,
                         "entry_price": ent_px,
+                        "current_price": b_c,
                         "stop_price": sl_px,
                         "sl_pct": round(plan.sl_pct * 100.0, 2),
                         "tp_price": tp2_px,
@@ -382,7 +443,19 @@ def advance_symbol_tf_state(
                         "leverage": leverage,
                         "isolated_margin": round(plan.isolated_margin, 2),
                         "risk_usd": round(plan.risk_usd, 2),
+                        "expiry_bars": limit_expiry,
                     })
+
+    # Refresh live mark/close stats for the full active overview board
+    if pos is not None:
+        d = int(pos["dir"])
+        r_dist = max(float(pos["risk_dist"]), 1e-12)
+        pos["last_price"] = latest_close
+        pos["unrealized_r"] = round(((latest_close - float(pos["entry_price"])) * d) / r_dist, 2)
+    if pending is not None:
+        pending["last_price"] = latest_close
+        pending["distance_to_fill_pct"] = round(((latest_close - float(pending["entry_price"])) / max(float(pending["entry_price"]), 1e-12)) * 100.0, 2)
+        pending["expiry_remaining"] = max(0, limit_expiry - int(pending.get("age_bars", 0)))
 
     return {
         "last_processed_open_time": latest_open_time,
@@ -391,43 +464,188 @@ def advance_symbol_tf_state(
     }, events
 
 
-def format_discord_event(ev: Dict[str, Any], pages_url: str = "") -> str:
-    """Format a single lifecycle event as a concise, high-clarity Discord message."""
-    kind = ev["event"]
-    head = f"**[{ev['tf']} {ev['role']} | {ev['tier']}] {ev['symbol']} {ev['direction']}**"
-    if kind == "NEW_SIGNAL":
-        msg = (
-            f"🆕 **新信号挂单** {head}\n"
-            f"• Maker限价入场: `{_fmt_px(ev['entry_price'])}` | SL: `{_fmt_px(ev['stop_price'])}` (`{ev['sl_pct']:.2f}%`)\n"
-            f"• 动态TP: `{_fmt_px(ev['tp_price'])}` (`{ev['rr']:.2f}R` · `{ev['target_source']}`)\n"
-            f"• {ev['leverage']}x 预估强平: `{_fmt_px(ev['est_liq'])}` | 保证金: `${ev['isolated_margin']:,.1f}` | 风险: `${ev['risk_usd']:,.1f}`"
-        )
-    elif kind == "ORDER_FILLED":
-        msg = (
-            f"✅ **已触发进场** {head}\n"
-            f"• 成交价: `{_fmt_px(ev['entry_price'])}` | 初始SL: `{_fmt_px(ev['stop_price'])}` | TP: `{_fmt_px(ev['tp_price'])}` (`{ev['rr']:.2f}R`)"
-        )
-    elif kind == "SL_TP_UPDATED":
-        tag = "启动追踪止损" if ev.get("activated") else "动态收紧SL"
-        msg = (
-            f"🔄 **{tag}** {head}\n"
-            f"• SL 调整: `{_fmt_px(ev['old_sl'])}` → **`{_fmt_px(ev['new_sl'])}`** (锁定 `{ev['locked_r']:+.2f}R` | MFE `{ev['mfe_r']:.2f}R`)\n"
-            f"• 保持TP: `{_fmt_px(ev['tp_price'])}`"
-        )
-    elif kind == "POSITION_CLOSED":
-        icon = "🟢" if ev["r_multiple"] >= 0 else "🔴"
-        msg = (
-            f"{icon} **仓位出场 ({ev['reason']})** {head}\n"
-            f"• 入场: `{_fmt_px(ev['entry_price'])}` → 出场: `{_fmt_px(ev['exit_price'])}` | 持仓: `{ev['bars_held']}根`\n"
-            f"• 净结果: **`{ev['r_multiple']:+.2f}R`** (50x保证金ROI `{ev['margin_roi_pct']:+.1f}%`)"
-        )
-    elif kind == "ORDER_CANCELLED":
-        msg = f"⚪ **挂单取消 (提前破SL)** {head} | 原挂单 `{_fmt_px(ev['entry_price'])}`"
-    elif kind == "ORDER_EXPIRED":
-        msg = f"⌛ **挂单超时过期** {head} | 原挂单 `{_fmt_px(ev['entry_price'])}`"
-    else:
-        msg = f"ℹ️ {kind} {head}"
+def build_discord_embeds(
+    events: List[Dict[str, Any]],
+    entries: Dict[str, Any],
+    now_utc_str: str,
+    pages_url: str = "",
+    send_test_msg: bool = False,
+) -> List[Dict[str, Any]]:
+    """Build polished TradingView-style Discord embeds for events + FULL active signal board."""
+    embeds: List[Dict[str, Any]] = []
 
-    if pages_url and kind in ("NEW_SIGNAL", "ORDER_FILLED", "SL_TP_UPDATED", "POSITION_CLOSED"):
-        msg += f"\n• 实时图表: {pages_url}"
-    return msg
+    # Collect ALL active OPEN positions and PENDING limit orders across all tracked pairs
+    open_items: List[Tuple[str, str, Dict[str, Any]]] = []
+    pending_items: List[Tuple[str, str, Dict[str, Any]]] = []
+    for key, val in sorted(entries.items()):
+        if ":" not in key:
+            continue
+        sym, tf = key.split(":", 1)
+        if val.get("position"):
+            open_items.append((sym, tf, val["position"]))
+        elif val.get("pending"):
+            pending_items.append((sym, tf, val["pending"]))
+
+    # 1. Optional上线/测试心跳卡片
+    if send_test_msg:
+        desc = (
+            f"• 数据源: `data-api.binance.vision`（全 13 币，无地区限制）\n"
+            f"• 节奏: 山寨币 `15m` / 主流币 `1h`（每次展示**全部**活跃信号）\n"
+            f"• 当前统计: 🔥 持仓中 `{len(open_items)}` | ⏳ 挂单中 `{len(pending_items)}` | 本轮事件 `{len(events)}`"
+        )
+        if pages_url:
+            desc += f"\n• 📈 **[打开实时交互 TradingView 图表]({pages_url})**"
+        embeds.append({
+            "title": "✅ TradeModel 50x 量化监控运行正常",
+            "description": desc,
+            "color": COLOR_BOARD,
+            "footer": {"text": f"{now_utc_str} · Discord Rich Embed 已升级"},
+        })
+
+    # 2. Highest priority: Dedicated Amber/Gold SL/TP change highlight cards!
+    sltp_events = [e for e in events if e["event"] == "SL_TP_UPDATED"]
+    other_events = [e for e in events if e["event"] != "SL_TP_UPDATED"]
+
+    for ev in sltp_events:
+        reason_tag = "激活吊灯追踪止损 (+1.2R 达标)" if ev.get("activated") else f"第 {ev.get('sl_move_count', 1)} 次单调收紧 SL"
+        tp_txt = f"维持原 TP `{_fmt_px(ev['tp_price'])}`" if not ev.get("tp_changed") else f"TP 已更新 → `{_fmt_px(ev['tp_price'])}`"
+        dir_icon = "▲ LONG" if ev["direction"] == "LONG" else "▼ SHORT"
+        embeds.append({
+            "title": f"🚨🔄 SL/TP 动态调整提醒 · {ev['symbol']} {dir_icon}",
+            "description": f"**[{ev['tf']} {ev['role']} · {ev['tier']}]** · {reason_tag}",
+            "color": COLOR_SL_TP,
+            "fields": [
+                {"name": "止损变更 (SL)", "value": f"`{_fmt_px(ev['old_sl'])}` → **`{_fmt_px(ev['new_sl'])}`**\n幅度: `{ev.get('sl_change_pct', 0):.2f}%`", "inline": True},
+                {"name": "保护收益", "value": f"锁定 **`{ev['locked_r']:+.2f}R`**\n最高 MFE: `{ev['mfe_r']:.2f}R`", "inline": True},
+                {"name": "止盈状态 (TP)", "value": tp_txt, "inline": True},
+                {"name": "入场价 / 现价", "value": f"入场 `{_fmt_px(ev['entry_price'])}` · 现价 `{_fmt_px(ev.get('current_price', ev['entry_price']))}`", "inline": False},
+            ],
+            "footer": {"text": f"{ev['bar_time']} UTC · 请同步检查交易所止损单"},
+        })
+
+    # 3. Other lifecycle event cards (NEW_SIGNAL, ORDER_FILLED, POSITION_CLOSED, CANCELLED/EXPIRED)
+    for ev in other_events:
+        kind = ev["event"]
+        is_long = ev["direction"] == "LONG"
+        dir_icon = "▲ LONG" if is_long else "▼ SHORT"
+        sub = f"**[{ev['tf']} {ev['role']} · {ev['tier']}]**"
+
+        if kind == "NEW_SIGNAL":
+            embeds.append({
+                "title": f"🆕 新信号挂单 · {ev['symbol']} {dir_icon}",
+                "description": f"{sub} · 目标形态: `{ev['target_source']}` · 预计 **`{ev['rr']:.2f}R`**",
+                "color": COLOR_LONG if is_long else COLOR_SHORT,
+                "fields": [
+                    {"name": "Maker 限价入场", "value": f"**`{_fmt_px(ev['entry_price'])}`**\n现价 `{_fmt_px(ev.get('current_price', ev['entry_price']))}`", "inline": True},
+                    {"name": "止损 (SL)", "value": f"`{_fmt_px(ev['stop_price'])}`\n(`{ev['sl_pct']:.2f}%`)", "inline": True},
+                    {"name": "动态止盈 (TP)", "value": f"`{_fmt_px(ev['tp_price'])}`\n(`{ev['rr']:.2f}R`)", "inline": True},
+                    {"name": "50x 逐仓风控", "value": f"保证金 `${ev['isolated_margin']:,.1f}` · 风险 `${ev['risk_usd']:,.1f}` · 预估强平 `{_fmt_px(ev['est_liq'])}` · 有效 `{ev.get('expiry_bars', 4)}根`", "inline": False},
+                ],
+                "footer": {"text": f"{ev['bar_time']} UTC · 仅挂 Maker 限价单"},
+            })
+        elif kind == "ORDER_FILLED":
+            embeds.append({
+                "title": f"✅ 限价已成交进场 · {ev['symbol']} {dir_icon}",
+                "description": f"{sub} · 目标: `{ev['target_source']}` (`{ev['rr']:.2f}R`)",
+                "color": COLOR_LONG if is_long else COLOR_SHORT,
+                "fields": [
+                    {"name": "成交均价", "value": f"**`{_fmt_px(ev['entry_price'])}`**", "inline": True},
+                    {"name": "初始 SL", "value": f"`{_fmt_px(ev['stop_price'])}`", "inline": True},
+                    {"name": "动态 TP", "value": f"`{_fmt_px(ev['tp_price'])}`", "inline": True},
+                ],
+                "footer": {"text": f"{ev['bar_time']} UTC · 保证金 ${ev['isolated_margin']:,.1f} · 强平 {_fmt_px(ev['est_liq'])}"},
+            })
+        elif kind == "POSITION_CLOSED":
+            win = ev["r_multiple"] >= 0
+            icon = "🟢" if win else "🔴"
+            embeds.append({
+                "title": f"{icon} 仓位出场 ({ev['reason']}) · {ev['symbol']} {dir_icon}",
+                "description": f"{sub} · 持仓 `{ev['bars_held']} 根K线`",
+                "color": COLOR_LONG if win else COLOR_SHORT,
+                "fields": [
+                    {"name": "入场 → 出场", "value": f"`{_fmt_px(ev['entry_price'])}` → **`{_fmt_px(ev['exit_price'])}`**", "inline": True},
+                    {"name": "净盈亏 (R)", "value": f"**`{ev['r_multiple']:+.2f}R`**", "inline": True},
+                    {"name": "50x 保证金 ROI", "value": f"**`{ev['margin_roi_pct']:+.1f}%`**", "inline": True},
+                ],
+                "footer": {"text": f"{ev['bar_time']} UTC · 已扣除双边手续费与滑点"},
+            })
+        elif kind in ("ORDER_CANCELLED", "ORDER_EXPIRED"):
+            lbl = "挂单取消 (提前破SL)" if kind == "ORDER_CANCELLED" else "挂单超时过期"
+            embeds.append({
+                "title": f"{'⚪' if kind == 'ORDER_CANCELLED' else '⌛'} {lbl} · {ev['symbol']} {dir_icon}",
+                "description": f"{sub} · 原挂单 `{_fmt_px(ev['entry_price'])}` | SL `{_fmt_px(ev['stop_price'])}` | TP `{_fmt_px(ev['tp_price'])}`",
+                "color": COLOR_MUTED,
+                "footer": {"text": f"{ev['bar_time']} UTC"},
+            })
+
+    # 4. FULL Active Signals Overview Board (ALWAYS shows ALL open + pending signals!)
+    if open_items or pending_items or send_test_msg:
+        board_fields: List[Dict[str, Any]] = []
+
+        if open_items:
+            open_lines: List[str] = []
+            for sym, tf, p in open_items:
+                d_ico = "▲" if int(p["dir"]) > 0 else "▼"
+                d_lbl = "LONG" if int(p["dir"]) > 0 else "SHORT"
+                cur_sl = float(p["cur_sl"])
+                init_sl = float(p.get("init_sl", cur_sl))
+                sl_tag = ""
+                if p.get("sl_changed_this_bar"):
+                    sl_tag = f" ⚡**本轮SL已改**(`{_fmt_px(p.get('last_old_sl', init_sl))}`→`{_fmt_px(cur_sl)}`)"
+                elif int(p.get("sl_move_count", 0)) > 0:
+                    sl_tag = f" ⚡SL已移(`{_fmt_px(init_sl)}`→`{_fmt_px(cur_sl)}`)"
+                tp_tag = " ⚡TP已改" if p.get("tp_changed_this_bar") else ""
+                ur = float(p.get("unrealized_r", 0.0))
+                lp = float(p.get("last_price", p["entry_price"]))
+                open_lines.append(
+                    f"**{d_ico} {sym}** `[{tf}·{p.get('tier', '')}]` {d_lbl} | 浮盈 **`{ur:+.2f}R`** (MFE `{float(p.get('mfe_r', 0)):.2f}R`)\n"
+                    f"└ 入场 `{_fmt_px(p['entry_price'])}` · 现价 `{_fmt_px(lp)}` | SL `{_fmt_px(cur_sl)}`{sl_tag} | TP `{_fmt_px(p['tp2_price'])}`{tp_tag} | 持仓 `{p.get('bars_held', 0)}根`"
+                )
+            board_fields.extend(_chunk_lines_to_fields(f"🔥 持仓中 ({len(open_items)})", open_lines))
+
+        if pending_items:
+            pend_lines: List[str] = []
+            for sym, tf, p in pending_items:
+                d_ico = "▲" if int(p["dir"]) > 0 else "▼"
+                d_lbl = "LONG" if int(p["dir"]) > 0 else "SHORT"
+                lp = float(p.get("last_price", p["entry_price"]))
+                dist = float(p.get("distance_to_fill_pct", 0.0))
+                rem = int(p.get("expiry_remaining", 0))
+                pend_lines.append(
+                    f"**{d_ico} {sym}** `[{tf}·{p.get('tier', '')}]` {d_lbl} | **`{float(p.get('planned_rr', 2.0)):.2f}R`** `{p.get('target_source', '')}`\n"
+                    f"└ 限价 `{_fmt_px(p['entry_price'])}` (距现价 `{dist:+.2f}%` · 现 `{_fmt_px(lp)}`) | SL `{_fmt_px(p['stop_price'])}` | TP `{_fmt_px(p['tp2_price'])}` | 余 `{rem}根`"
+                )
+            board_fields.extend(_chunk_lines_to_fields(f"⏳ 挂单等待成交 ({len(pending_items)})", pend_lines))
+
+        if not board_fields:
+            board_fields.append({"name": "当前状态", "value": "暂无活跃持仓或挂单，继续监控 13 个币种流动性池。", "inline": False})
+
+        desc = f"共 **`{len(open_items)}`** 个持仓 · **`{len(pending_items)}`** 个挂单 · 本轮新增变动 **`{len(events)}`** 项"
+        if pages_url:
+            desc += f"\n📈 **[点击打开实时交互 TradingView 图表]({pages_url})**"
+
+        # Respect Discord's max 25 fields per embed
+        embeds.append({
+            "title": "📊 当前全部活跃信号总览",
+            "description": desc,
+            "color": COLOR_SL_TP if sltp_events else COLOR_BOARD,
+            "fields": board_fields[:25],
+            "footer": {"text": f"{now_utc_str} · 50x 逐仓 · ⚡ 标记代表 SL/TP 已动态调整"},
+        })
+
+    return embeds
+
+
+def format_discord_event(ev: Dict[str, Any], pages_url: str = "") -> str:
+    """Plain-text fallback formatter for non-Discord webhooks (WeCom/DingTalk)."""
+    kind = ev["event"]
+    head = f"[{ev['tf']} {ev['role']} | {ev['tier']}] {ev['symbol']} {ev['direction']}"
+    if kind == "SL_TP_UPDATED":
+        return f"🔄 SL/TP调整 {head} | SL {_fmt_px(ev['old_sl'])} -> {_fmt_px(ev['new_sl'])} (锁 {ev['locked_r']:+.2f}R) | TP {_fmt_px(ev['tp_price'])}"
+    if kind == "NEW_SIGNAL":
+        return f"🆕 新挂单 {head} | 入场 {_fmt_px(ev['entry_price'])} | SL {_fmt_px(ev['stop_price'])} | TP {_fmt_px(ev['tp_price'])} ({ev['rr']:.2f}R)"
+    if kind == "ORDER_FILLED":
+        return f"✅ 已成交 {head} | 成交 {_fmt_px(ev['entry_price'])} | SL {_fmt_px(ev['stop_price'])} | TP {_fmt_px(ev['tp_price'])}"
+    if kind == "POSITION_CLOSED":
+        return f"🏁 出场({ev['reason']}) {head} | {ev['r_multiple']:+.2f}R"
+    return f"{kind} {head}"

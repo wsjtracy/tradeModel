@@ -33,8 +33,8 @@ sys.path.insert(0, str(ROOT))
 
 from src.backtest.engine import run_backtest
 from src.data.live_feed import fetch_recent_funding, fetch_recent_klines
-from src.live.monitor import _send_webhook, get_symbol_profiles
-from src.live.state_tracker import advance_symbol_tf_state, format_discord_event
+from src.live.monitor import get_symbol_profiles, send_discord_embeds
+from src.live.state_tracker import advance_symbol_tf_state, build_discord_embeds, format_discord_event
 from src.research.tv_chart import build_interactive_tv_html
 from src.strategy.intraday_engine import build_intraday_features, generate_intraday_signals
 
@@ -307,21 +307,26 @@ def main() -> None:
     print(f"Processed {len(entries)} (symbol, tf) pairs | events={len(all_events)} | active={len(active_summary)}")
     print(f"Built live TradingView HTML: {html_path} ({html_path.stat().st_size / 1024:.0f} KB)")
 
-    # Send Discord notifications
+    # Send Discord Rich Embeds (includes SL/TP highlight cards + FULL active signal overview board!)
+    now_utc_str = now_utc.strftime("%Y-%m-%d %H:%M UTC")
+    embeds = build_discord_embeds(
+        events=all_events,
+        entries=entries,
+        now_utc_str=now_utc_str,
+        pages_url=args.pages_url,
+        send_test_msg=args.send_test_msg,
+    )
     if not args.no_discord:
-        msgs = [format_discord_event(ev, pages_url=args.pages_url) for ev in all_events]
-        if args.send_test_msg:
-            msgs.insert(
-                0,
-                f"✅ **tradeModel 24/7 云端监控上线成功** ({now_utc.strftime('%Y-%m-%d %H:%M UTC')})\n"
-                f"• 数据源: `data-api.binance.vision` (全13币，无地区限制)\n"
-                f"• 推送节奏: 山寨币 `15m` / 主流币 `1h`（含挂单、成交、动态改SL/TP、出场）\n"
-                f"• 当前活跃挂单/持仓: `{len(active_summary)}`"
-                + (f"\n• 实时 TradingView 图表: {args.pages_url}" if args.pages_url else ""),
-            )
-        sent = _send_batched_discord(msgs, pages_url=args.pages_url)
-        print(f"Discord webhook batches sent: {sent} (from {len(msgs)} messages)")
+        if embeds:
+            fallback = "\n".join(format_discord_event(ev, pages_url=args.pages_url) for ev in all_events)
+            sent = send_discord_embeds(embeds, fallback_text=fallback)
+            print(f"Discord embed batches sent: {sent} (from {len(embeds)} embeds)")
+        else:
+            print("No events and no active signals; skipped Discord push.")
     else:
+        print(f"[dry-run] Would send {len(embeds)} Discord embed(s):")
+        for em in embeds:
+            print(f"  - {em['title']} (fields={len(em.get('fields', []))}, color=#{em.get('color', 0):06X})")
         for ev in all_events:
             print("  [dry-run event]", ev["event"], ev["symbol"], ev["tf"], ev["direction"])
 

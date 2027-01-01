@@ -61,6 +61,44 @@ def _send_webhook(msg: str) -> bool:
         return False
 
 
+def send_discord_embeds(embeds: List[Dict[str, Any]], fallback_text: str = "") -> int:
+    """Send rich Discord embeds in batches respecting Discord limits (<=10 embeds, <=5500 chars)."""
+    url = os.environ.get("SIGNAL_WEBHOOK_URL", "").strip()
+    if not url or not embeds:
+        return 0
+    if "discord" not in url:
+        return 1 if (fallback_text and _send_webhook(fallback_text)) else 0
+
+    proxies = get_requests_proxies()
+    batches: List[List[Dict[str, Any]]] = []
+    cur: List[Dict[str, Any]] = []
+    cur_len = 0
+
+    for em in embeds:
+        em_len = len(json.dumps(em, ensure_ascii=False))
+        if cur and (len(cur) >= 10 or cur_len + em_len > 5500):
+            batches.append(cur)
+            cur = []
+            cur_len = 0
+        cur.append(em)
+        cur_len += em_len
+    if cur:
+        batches.append(cur)
+
+    sent = 0
+    for idx, batch in enumerate(batches):
+        try:
+            payload = {"username": "TradeModel 50x Quant", "embeds": batch}
+            resp = requests.post(url, json=payload, proxies=proxies, timeout=15)
+            resp.raise_for_status()
+            sent += 1
+            if idx + 1 < len(batches):
+                time.sleep(0.6)
+        except Exception as exc:
+            console.print(f"[yellow]Discord embed batch {idx+1} failed: {exc}[/yellow]")
+    return sent
+
+
 def _log_signal(log_dir: Path, payload: Dict[str, Any]) -> None:
     log_dir.mkdir(parents=True, exist_ok=True)
     with (log_dir / "signals.jsonl").open("a", encoding="utf-8") as f:

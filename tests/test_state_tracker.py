@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from src.data.live_feed import _kline_rows_to_df
-from src.live.state_tracker import advance_symbol_tf_state
+from src.live.state_tracker import COLOR_SL_TP, advance_symbol_tf_state, build_discord_embeds
 
 
 def _make_cfg() -> dict:
@@ -127,3 +127,83 @@ def test_vision_kline_rows_parser() -> None:
     assert len(df) == 1
     assert abs(df["taker_delta"].iloc[0] - 20.0) < 1e-9
     assert abs(df["delta_ratio"].iloc[0] - 0.2) < 1e-9
+
+
+def test_discord_embeds_highlight_sltp_and_show_all_active() -> None:
+    entries = {
+        "BTCUSDT:1H+4H": {
+            "position": {
+                "dir": 1,
+                "tier": "A+",
+                "entry_price": 50000.0,
+                "last_price": 51000.0,
+                "init_sl": 49500.0,
+                "cur_sl": 50200.0,
+                "last_old_sl": 49500.0,
+                "sl_move_count": 1,
+                "sl_changed_this_bar": True,
+                "tp2_price": 52000.0,
+                "tp_changed_this_bar": False,
+                "unrealized_r": 2.0,
+                "mfe_r": 2.2,
+                "bars_held": 5,
+            }
+        },
+        "ADAUSDT:15M+1H": {
+            "pending": {
+                "dir": -1,
+                "tier": "B-15M",
+                "entry_price": 0.45,
+                "last_price": 0.448,
+                "stop_price": 0.455,
+                "tp2_price": 0.435,
+                "planned_rr": 3.0,
+                "target_source": "RNG:OPP_OB",
+                "distance_to_fill_pct": -0.44,
+                "expiry_remaining": 3,
+            }
+        },
+    }
+    sltp_ev = [{
+        "event": "SL_TP_UPDATED",
+        "symbol": "BTCUSDT",
+        "tf": "1H+4H",
+        "role": "主力日内",
+        "tier": "A+",
+        "direction": "LONG",
+        "bar_time": "2027-01-01 18:00",
+        "entry_price": 50000.0,
+        "current_price": 51000.0,
+        "old_sl": 49500.0,
+        "new_sl": 50200.0,
+        "sl_change_pct": 1.4,
+        "sl_move_count": 1,
+        "tp_price": 52000.0,
+        "tp_changed": False,
+        "locked_r": 0.4,
+        "mfe_r": 2.2,
+        "activated": True,
+    }]
+
+    # Case 1: SL/TP update event + overview board
+    embeds = build_discord_embeds(sltp_ev, entries, "2027-01-01 18:00 UTC", pages_url="https://example.com/")
+    assert len(embeds) == 2
+    assert embeds[0]["color"] == COLOR_SL_TP
+    assert "SL/TP" in embeds[0]["title"]
+    assert "49,500.00" in embeds[0]["fields"][0]["value"]
+    assert "50,200.00" in embeds[0]["fields"][0]["value"]
+    # Overview board lists BOTH open & pending
+    board = embeds[1]
+    assert "全部活跃信号总览" in board["title"]
+    full_board_text = " ".join(f["value"] for f in board["fields"])
+    assert "BTCUSDT" in full_board_text and "ADAUSDT" in full_board_text
+    assert "本轮SL已改" in full_board_text
+    for em in embeds:
+        assert len(em["title"]) <= 256
+        for f in em.get("fields", []):
+            assert len(f["value"]) <= 1024
+
+    # Case 2: No new events, STILL outputs overview board listing ALL active signals!
+    embeds_quiet = build_discord_embeds([], entries, "2027-01-01 18:15 UTC")
+    assert len(embeds_quiet) == 1
+    assert "全部活跃信号总览" in embeds_quiet[0]["title"]
