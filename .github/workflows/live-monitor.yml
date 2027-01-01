@@ -1,13 +1,8 @@
 name: Live Monitor & TradingView Pages
 
 on:
-  schedule:
-    # Every 15 minutes (24/7 free & unlimited on public repo!)
-    # - Altcoins (15M+1H) & all open/pending positions: checked EVERY 15 minutes
-    # - Majors & Altcoins (1H+4H, 4H+1D) new signals: checked HOURLY (minute < 15 UTC)
-    # Every 15 minutes at offset minutes (:02, :17, :32, :47) to avoid GitHub cron congestion
-    # and allow newly closed Binance candles 2 minutes to settle.
-    - cron: "2,17,32,47 * * * *"
+  # Triggered every 15 minutes (:02, :17, :32, :47) via external cron-job.org -> workflow_dispatch
+  # to guarantee exact on-time execution without GitHub built-in cron delays or duplicates.
   workflow_dispatch:
     inputs:
       send_test_msg:

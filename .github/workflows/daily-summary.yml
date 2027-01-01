@@ -1,9 +1,8 @@
 name: Daily Trading Summary
 
 on:
-  schedule:
-    # Daily at 00:05 Beijing Time (16:05 UTC) summarizing the just-finished 24h day.
-    - cron: "5 16 * * *"
+  # Triggered daily at 00:05 Beijing Time (16:05 UTC) via external cron-job.org -> workflow_dispatch
+  # to guarantee exact on-time execution without GitHub built-in cron delays or duplicates.
   workflow_dispatch:
     inputs:
       date:
