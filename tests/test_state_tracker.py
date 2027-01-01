@@ -288,8 +288,53 @@ def test_interactive_html_tf_buttons_and_sync(tmp_path) -> None:
     }
     payload = {
         "symbols": {
-            "BTCUSDT": {"is_major": True, "timeframes": {"1H+4H": sample_tf("主力日内"), "4H+1D": sample_tf("A++狙击")}},
-            "ADAUSDT": {"is_major": False, "timeframes": {"15M+1H": sample_tf("山寨短线"), "1H+4H": sample_tf("主力日内"), "4H+1D": sample_tf("A++狙击")}},
+            "BTCUSDT": {
+                "is_major": True,
+                "timeframes": {
+                    "1H+4H": {
+                        **sample_tf("主力日内"),
+                        "pending": [{
+                            "status": "OPEN",
+                            "dir": 1,
+                            "entry": 100.0,
+                            "last_px": 101.2,
+                            "sl": 99.0,
+                            "tp2": 103.0,
+                            "sl_pct": -1.0,
+                            "tp_pct": 3.0,
+                            "unrealized_r": 1.2,
+                            "float_pct": 1.2,
+                            "rr": 3.0,
+                            "src": "OPEN:PDH",
+                        }],
+                    },
+                    "4H+1D": sample_tf("A++狙击"),
+                },
+            },
+            "ADAUSDT": {
+                "is_major": False,
+                "timeframes": {
+                    "15M+1H": {
+                        **sample_tf("山寨短线"),
+                        "pending": [{
+                            "status": "PENDING",
+                            "dir": -1,
+                            "entry": 0.45,
+                            "last_px": 0.448,
+                            "sl": 0.455,
+                            "tp2": 0.435,
+                            "sl_pct": -1.11,
+                            "tp_pct": 3.33,
+                            "dist_pct": -0.44,
+                            "exp_rem": 3,
+                            "rr": 3.0,
+                            "src": "RNG:OPP_OB",
+                        }],
+                    },
+                    "1H+4H": sample_tf("主力日内"),
+                    "4H+1D": sample_tf("A++狙击"),
+                },
+            },
         }
     }
     out = tmp_path / "chart.html"
@@ -302,3 +347,8 @@ def test_interactive_html_tf_buttons_and_sync(tmp_path) -> None:
     assert "15M → 15M+1H" in html
     assert "1H → 1H+4H" in html
     assert "4H → 4H+1D" in html
+    assert 'id="bottom-dock"' in html
+    assert "function renderBottomDock(" in html
+    assert "function selectSymbolAndTF(" in html
+    assert "当前持仓与活跃信号" in html
+    assert '"status":"OPEN"' in html

@@ -393,6 +393,22 @@ def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
   .t-item {{ padding: 7px 10px; border-bottom: 1px solid #262b36; font-size: 11.5px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }}
   .t-item:hover {{ background: #262b36; }}
   .t-sub {{ color: #848e9c; font-size: 10.5px; margin-top: 2px; }}
+  .bottom-dock {{ background: #181c27; border-top: 1px solid #2a2e39; display: flex; flex-direction: column; flex-shrink: 0; }}
+  .bd-head {{ display: flex; align-items: center; gap: 10px; padding: 5px 12px; background: #1e222d; border-bottom: 1px solid #2a2e39; font-size: 12px; }}
+  .bd-title {{ font-weight: 700; color: #e2e8f0; }}
+  .bd-counts {{ color: #94a3b8; font-size: 11.5px; }}
+  .bd-actions {{ margin-left: auto; display: flex; gap: 4px; }}
+  .bd-body {{ max-height: 165px; overflow-y: auto; }}
+  .bottom-dock.collapsed .bd-body {{ display: none; }}
+  .bd-table {{ width: 100%; border-collapse: collapse; font-size: 11.5px; }}
+  .bd-table th {{ position: sticky; top: 0; background: #181c27; color: #848e9c; font-weight: 600; text-align: left; padding: 5px 10px; border-bottom: 1px solid #2a2e39; white-space: nowrap; }}
+  .bd-table td {{ padding: 5px 10px; border-bottom: 1px solid #222736; white-space: nowrap; }}
+  .bd-row {{ cursor: pointer; }}
+  .bd-row:hover {{ background: #222736; }}
+  .bd-row.bd-current {{ background: #172536; box-shadow: inset 3px 0 0 #38bdf8; }}
+  .bd-badge-open {{ display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10.5px; font-weight: 700; background: #064e3b; color: #34d399; border: 1px solid #10b981; }}
+  .bd-badge-pend {{ display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10.5px; font-weight: 700; background: #422006; color: #fde047; border: 1px solid #ca8a04; }}
+  .bd-empty {{ padding: 12px; color: #64748b; font-size: 12px; text-align: center; }}
 </style>
 </head>
 <body>
@@ -434,6 +450,18 @@ def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
     <div class="sb-list" id="sb-list"></div>
   </div>
 </div>
+<div class="bottom-dock" id="bottom-dock">
+  <div class="bd-head">
+    <span class="bd-title">📌 当前持仓与活跃信号</span>
+    <span id="bd-counts" class="bd-counts"></span>
+    <div class="bd-actions">
+      <button class="btn active" id="bd-filter-all">全部币种</button>
+      <button class="btn" id="bd-filter-cur">仅当前币种</button>
+      <button class="btn" id="bd-toggle">收起 ▾</button>
+    </div>
+  </div>
+  <div class="bd-body" id="bd-body"></div>
+</div>
 
 <script>
 const DATA = {data_json};
@@ -448,6 +476,7 @@ let curTF = "1H+4H";
 let selectedBars = 360;
 let viewStart = 0, viewCount = 360;
 let showBoxes = true, showLvls = true, showHTF = true;
+let bdScope = 'all';
 let isDrag = false, dragX = 0, dragStart = 0, downX = 0, downY = 0;
 let mouseX = -1, mouseY = -1;
 let hitTrades = [];
@@ -520,7 +549,108 @@ function selectTF(tf, focusTime = null) {{
     viewStart = Math.max(0, Math.min(n - viewCount, idx - Math.floor(viewCount * 0.45)));
   }}
   buildSidebar();
+  renderBottomDock();
   draw();
+}}
+
+function selectSymbolAndTF(sym, tf) {{
+  if (!DATA.symbols[sym]) return;
+  curSym = sym;
+  document.querySelectorAll('#sym-btns .btn').forEach(b => {{
+    b.classList.toggle('active', b.textContent === sym.replace('USDT', ''));
+  }});
+  selectTF(tf);
+  setRange(Math.min(selectedBars, 200));
+  draw();
+}}
+
+function collectActiveItems() {{
+  const items = [];
+  const tfRank = {{ "4H+1D": 0, "1H+4H": 1, "15M+1H": 2 }};
+  syms.forEach(sym => {{
+    const tfs = DATA.symbols[sym].timeframes || {{}};
+    ALL_TFS.forEach(tf => {{
+      const tObj = tfs[tf];
+      if (!tObj) return;
+      const lastCandle = (tObj.candles && tObj.candles.length) ? tObj.candles[tObj.candles.length - 1] : null;
+      const fallbackLast = lastCandle ? lastCandle[4] : null;
+      (tObj.pending || []).forEach(p => {{
+        const isOpen = (p.status === 'OPEN') || String(p.src || '').startsWith('OPEN:');
+        const lastPx = (p.last_px != null) ? p.last_px : fallbackLast;
+        items.push({{
+          ...p,
+          sym,
+          tf,
+          role: tObj.desc || tf,
+          isOpen,
+          lastPx,
+          tfOrder: tfRank[tf] != null ? tfRank[tf] : 9,
+        }});
+      }});
+    }});
+  }});
+  items.sort((a, b) => (a.isOpen === b.isOpen ? (a.tfOrder - b.tfOrder || a.sym.localeCompare(b.sym)) : (a.isOpen ? -1 : 1)));
+  return items;
+}}
+
+function renderBottomDock() {{
+  const countsEl = document.getElementById('bd-counts');
+  const bodyEl = document.getElementById('bd-body');
+  if (!countsEl || !bodyEl) return;
+  const allItems = collectActiveItems();
+  const openCnt = allItems.filter(x => x.isOpen).length;
+  const pendCnt = allItems.length - openCnt;
+  const updTxt = DATA.updated_at_utc ? ` · 更新: ${{DATA.updated_at_utc}}` : '';
+  countsEl.textContent = `🔥 持仓 ${{openCnt}} · ⏳ 挂单信号 ${{pendCnt}}${{updTxt}}`;
+
+  const shown = bdScope === 'cur' ? allItems.filter(x => x.sym === curSym) : allItems;
+  if (!shown.length) {{
+    bodyEl.innerHTML = `<div class="bd-empty">${{bdScope === 'cur' ? `当前币种 ${{curSym}} 暂无活跃持仓或挂单信号` : '当前全部 13 个币种暂无活跃持仓或挂单信号'}}</div>`;
+    return;
+  }}
+
+  const rowsHtml = shown.map(item => {{
+    const isCur = item.sym === curSym && item.tf === curTF;
+    const badge = item.isOpen ? '<span class="bd-badge-open">🔥 持仓</span>' : '<span class="bd-badge-pend">⏳ 挂单</span>';
+    const dc = item.dir > 0 ? 'g' : 'r';
+    const dirTxt = item.dir > 0 ? '▲ LONG' : '▼ SHORT';
+    const slPct = (item.sl_pct != null) ? item.sl_pct : dirPct(item.sl, item.entry, item.dir);
+    const tpPct = (item.tp_pct != null) ? item.tp_pct : dirPct(item.tp2, item.entry, item.dir);
+    const lastStr = item.lastPx != null ? ` / ${{fmtPx(item.lastPx)}}` : '';
+    let metricHtml = '';
+    if (item.isOpen) {{
+      const ur = item.unrealized_r != null ? item.unrealized_r : 0;
+      const fp = item.float_pct != null ? item.float_pct : (item.lastPx != null ? dirPct(item.lastPx, item.entry, item.dir) : 0);
+      const mc = ur >= 0 ? 'g' : 'r';
+      const mvTag = item.sl_moved ? ' <span style="color:#fbbf24">⚡SL已移</span>' : '';
+      metricHtml = `<b class="${{mc}}">${{ur >= 0 ? '+' : ''}}${{ur.toFixed(2)}}R (${{fmtPct(fp, 2)}})</b>${{mvTag}}`;
+    }} else {{
+      const distTxt = item.dist_pct != null ? ` · 距现 ${{fmtPct(item.dist_pct, 2)}}` : '';
+      const expTxt = item.exp_rem != null ? ` · 余${{item.exp_rem}}根` : '';
+      metricHtml = `<b style="color:#fde047">${{item.rr.toFixed(2)}}R</b><span style="color:#94a3b8">${{distTxt}}${{expTxt}}</span>`;
+    }}
+    const srcTxt = String(item.src || '').replace(/^OPEN:/, '');
+    const tierTxt = item.tier ? ` · ${{item.tier}}` : '';
+    return `<tr class="bd-row${{isCur ? ' bd-current' : ''}}" data-sym="${{item.sym}}" data-tf="${{item.tf}}">`
+      + `<td>${{badge}}</td>`
+      + `<td><b>${{item.sym.replace('USDT', '')}}</b><span style="color:#64748b;font-size:10px;">USDT</span></td>`
+      + `<td><span class="tf-pill ${{pillCls(item.tf)}}">${{TF_SHORT[item.tf]}} (${{item.tf}})</span></td>`
+      + `<td class="${{dc}}"><b>${{dirTxt}}</b></td>`
+      + `<td><b>${{fmtPx(item.entry)}}</b><span style="color:#94a3b8">${{lastStr}}</span></td>`
+      + `<td>${{fmtPx(item.sl)}} <span class="${{slPct >= 0 ? 'g' : 'r'}}">(${{fmtPct(slPct, 2)}})</span></td>`
+      + `<td>${{fmtPx(item.tp2)}} <span class="g">(${{fmtPct(tpPct, 2)}})</span></td>`
+      + `<td>${{metricHtml}}</td>`
+      + `<td style="color:#94a3b8">${{srcTxt}}${{tierTxt}}</td>`
+      + `</tr>`;
+  }}).join('');
+
+  bodyEl.innerHTML = `<table class="bd-table"><thead><tr>`
+    + `<th>状态</th><th>币种</th><th>周期</th><th>方向</th><th>入场 / 现价</th><th>止损 (SL)</th><th>动态止盈 (TP)</th><th>浮盈 / 计划R:R</th><th>形态 / 级别</th>`
+    + `</tr></thead><tbody>${{rowsHtml}}</tbody></table>`;
+
+  bodyEl.querySelectorAll('.bd-row').forEach(tr => {{
+    tr.onclick = () => selectSymbolAndTF(tr.dataset.sym, tr.dataset.tf);
+  }});
 }}
 
 function renderTfPanel() {{
@@ -583,8 +713,27 @@ function initControls() {{
   document.getElementById('toggle-boxes').onclick = (e) => {{ showBoxes = !showBoxes; e.target.classList.toggle('active', showBoxes); draw(); }};
   document.getElementById('toggle-lvls').onclick = (e) => {{ showLvls = !showLvls; e.target.classList.toggle('active', showLvls); draw(); }};
   document.getElementById('toggle-htf').onclick = (e) => {{ showHTF = !showHTF; e.target.classList.toggle('htf-on', showHTF); draw(); }};
+  document.getElementById('bd-filter-all').onclick = () => {{
+    bdScope = 'all';
+    document.getElementById('bd-filter-all').classList.add('active');
+    document.getElementById('bd-filter-cur').classList.remove('active');
+    renderBottomDock();
+  }};
+  document.getElementById('bd-filter-cur').onclick = () => {{
+    bdScope = 'cur';
+    document.getElementById('bd-filter-cur').classList.add('active');
+    document.getElementById('bd-filter-all').classList.remove('active');
+    renderBottomDock();
+  }};
+  document.getElementById('bd-toggle').onclick = () => {{
+    const dock = document.getElementById('bottom-dock');
+    const isCollapsed = dock.classList.toggle('collapsed');
+    document.getElementById('bd-toggle').textContent = isCollapsed ? '展开 ▴' : '收起 ▾';
+    resize();
+  }};
   renderTfButtons();
   renderTfPanel();
+  renderBottomDock();
 }}
 
 function setRange(bars) {{

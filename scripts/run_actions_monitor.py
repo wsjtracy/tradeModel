@@ -254,6 +254,7 @@ def main() -> None:
             }
 
             pending_overlay = []
+            last_px = float(feat["close"].iloc[-1])
             if updated_entry.get("position"):
                 p = updated_entry["position"]
                 d_val = int(p["dir"])
@@ -261,12 +262,20 @@ def main() -> None:
                 sl_v = float(p["cur_sl"])
                 tp2_v = float(p["tp2_price"])
                 pending_overlay.append({
+                    "status": "OPEN",
+                    "tier": str(p.get("tier", "")),
                     "dir": d_val,
                     "entry": round(ep_v, decimals),
+                    "last_px": round(last_px, decimals),
                     "sl": round(sl_v, decimals),
                     "tp2": round(tp2_v, decimals),
                     "sl_pct": round(((sl_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
                     "tp_pct": round(((tp2_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
+                    "unrealized_r": round(float(p.get("unrealized_r", 0.0)), 2),
+                    "float_pct": round(((last_px - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
+                    "mfe_r": round(float(p.get("mfe_r", 0.0)), 2),
+                    "bars_held": int(p.get("bars_held", 0)),
+                    "sl_moved": bool(int(p.get("sl_move_count", 0)) > 0 or p.get("sl_changed_this_bar", False)),
                     "rr": round(float(p["planned_rr"]), 2),
                     "src": f"OPEN:{p['target_source']}",
                 })
@@ -277,12 +286,17 @@ def main() -> None:
                 sl_v = float(p["stop_price"])
                 tp2_v = float(p["tp2_price"])
                 pending_overlay.append({
+                    "status": "PENDING",
+                    "tier": str(p.get("tier", "")),
                     "dir": d_val,
                     "entry": round(ep_v, decimals),
+                    "last_px": round(last_px, decimals),
                     "sl": round(sl_v, decimals),
                     "tp2": round(tp2_v, decimals),
                     "sl_pct": round(((sl_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
                     "tp_pct": round(((tp2_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
+                    "dist_pct": round(float(p.get("distance_to_fill_pct", 0.0)), 2),
+                    "exp_rem": int(p.get("expiry_remaining", 4)),
                     "rr": round(float(p["planned_rr"]), 2),
                     "src": p["target_source"],
                 })

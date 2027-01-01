@@ -183,6 +183,7 @@ def build_all_tv_charts(use_live: bool = True, max_history_bars: int = 1000) -> 
             }
 
             recent_n = int(prof.get("recent_bars", 4))
+            last_px = float(sub_feat["close"].iloc[-1])
             pending_list: List[Dict[str, Any]] = []
             for idx in sigs.iloc[-recent_n:].index[sigs.iloc[-recent_n:]["signal_dir"] != 0]:
                 sr = sigs.loc[idx]
@@ -192,9 +193,12 @@ def build_all_tv_charts(use_live: bool = True, max_history_bars: int = 1000) -> 
                 tp2_v = float(sr["tp2_price"]) if pd.notna(sr["tp2_price"]) else (ep_v + sd * 2.0 * abs(ep_v - sl_v))
                 rr_v = float(sr["planned_rr"]) if pd.notna(sr["planned_rr"]) else 2.0
                 pending_list.append({
+                    "status": "PENDING",
                     "dir": sd,
                     "entry": round(ep_v, decimals),
                     "entry_price": round(ep_v, decimals),
+                    "last_px": round(last_px, decimals),
+                    "dist_pct": round(((last_px - ep_v) / max(abs(ep_v), 1e-12)) * 100.0, 2),
                     "sl": round(sl_v, decimals),
                     "stop_price": round(sl_v, decimals),
                     "tp2": round(tp2_v, decimals),
