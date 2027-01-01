@@ -10,6 +10,7 @@ __pycache__/
 # Secrets & local env
 .env
 .env.*
+!.env.example
 # Temporary research artifact
 reports/champion_candidate.yaml
 # OS / editor artifacts

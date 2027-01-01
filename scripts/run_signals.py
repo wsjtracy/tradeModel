@@ -11,7 +11,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.live.monitor import scan_once, watch_loop
+from src.live.monitor import _send_webhook, scan_once, watch_loop
 
 CFG_PATH = ROOT / "config" / "default.yaml"
 LOG_DIR = ROOT / "logs"
@@ -28,7 +28,13 @@ def main() -> None:
     parser.add_argument("--leverage", type=int, default=50, help="Isolated contract leverage (default: 50)")
     parser.add_argument("--poll", type=int, default=120, help="Polling interval in seconds for --watch mode")
     parser.add_argument("--chart", action="store_true", help="Also refresh TradingView-style HTML and PNG signal charts")
+    parser.add_argument("--test-webhook", action="store_true", help="Send a test alert to SIGNAL_WEBHOOK_URL and exit")
     args = parser.parse_args()
+
+    if args.test_webhook:
+        ok = _send_webhook("[TEST] tradeModel Discord 实时信号推送测试成功！")
+        print("Webhook test:", "OK" if ok else "FAILED")
+        sys.exit(0 if ok else 1)
 
     cfg = yaml.safe_load(CFG_PATH.read_text(encoding="utf-8"))
     symbols = args.symbols or (cfg["symbols"]["primary"] + cfg["symbols"]["cross_asset"])

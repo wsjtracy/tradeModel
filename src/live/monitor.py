@@ -22,8 +22,16 @@ from rich.panel import Panel
 from rich.table import Table
 
 from src.data.live_feed import fetch_premium_index, fetch_recent_funding, fetch_recent_klines
+from src.data.proxy import get_requests_proxies
 from src.strategy.intraday_engine import build_intraday_features, generate_intraday_signals
 from src.strategy.risk_manager import size_position
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+except ImportError:
+    pass
 
 console = Console()
 
@@ -38,17 +46,19 @@ DEFAULT_ALT_PROFILES = [
 ]
 
 
-def _send_webhook(msg: str) -> None:
+def _send_webhook(msg: str) -> bool:
     url = os.environ.get("SIGNAL_WEBHOOK_URL", "").strip()
     if not url:
-        return
+        return False
     try:
-        if "discord" in url:
-            requests.post(url, json={"content": msg}, timeout=8)
-        else:
-            requests.post(url, json={"msgtype": "text", "text": {"content": msg}}, timeout=8)
-    except Exception:
-        pass
+        proxies = get_requests_proxies()
+        payload = {"content": msg} if "discord" in url else {"msgtype": "text", "text": {"content": msg}}
+        resp = requests.post(url, json=payload, proxies=proxies, timeout=10)
+        resp.raise_for_status()
+        return True
+    except Exception as exc:
+        console.print(f"[yellow]Webhook send failed: {exc}[/yellow]")
+        return False
 
 
 def _log_signal(log_dir: Path, payload: Dict[str, Any]) -> None:
