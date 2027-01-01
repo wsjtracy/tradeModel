@@ -26,7 +26,7 @@ from src.backtest.engine import run_backtest
 from src.data.downloader import load_symbol_data
 from src.data.live_feed import fetch_recent_funding, fetch_recent_klines
 from src.live.monitor import get_symbol_profiles
-from src.research.tv_chart import build_interactive_tv_html, render_static_tv_png
+from src.research.tv_chart import attach_htf_overlays, build_interactive_tv_html, render_static_tv_png
 from src.strategy.intraday_engine import build_intraday_features, generate_intraday_signals
 
 DATA_DIR = ROOT / "data"
@@ -88,6 +88,7 @@ def build_all_tv_charts(use_live: bool = True, max_history_bars: int = 1000) -> 
             bundles[b["symbol"]] = b
 
     html_payload: Dict[str, Any] = {"symbols": {}}
+    png_jobs: List[Dict[str, Any]] = []
     png_count = 0
 
     for sym in symbols:
@@ -201,14 +202,44 @@ def build_all_tv_charts(use_live: bool = True, max_history_bars: int = 1000) -> 
             }
 
             png_path = CHART_DIR / f"tv_signals_{sym}_{ltf}.png"
-            render_static_tv_png(
-                sym, sub_feat, trades_dict_full, pending_list, levels, png_path,
-                lookback_bars=chart_bars, tf_label=tf_label, tf_desc=role,
-            )
-            png_count += 1
+            png_jobs.append({
+                "sym": sym,
+                "tf_label": tf_label,
+                "tf_desc": role,
+                "sub_feat": sub_feat,
+                "trades_full": trades_dict_full,
+                "pending_list": pending_list,
+                "levels": levels,
+                "chart_bars": chart_bars,
+                "png_path": png_path,
+            })
 
         tfs_done = ", ".join(html_payload["symbols"][sym]["timeframes"].keys())
         print(f"  [{sym:9s}] {'主流' if is_major else '山寨'} | TFs: {tfs_done}")
+
+    # Compute HTF overlays once across all timeframes before rendering PNGs & HTML
+    attach_htf_overlays(html_payload)
+    for job in png_jobs:
+        sym = job["sym"]
+        tf_label = job["tf_label"]
+        tfs_dict = html_payload["symbols"][sym]["timeframes"]
+        tf_obj = tfs_dict[tf_label]
+        status_lines = []
+        role_en_map = {"A++狙击": "A++ Sniper", "主力日内": "Intraday", "山寨短线": "Alt Scalp"}
+        for k in ("4H+1D", "1H+4H", "15M+1H"):
+            if k in tfs_dict:
+                ko = tfs_dict[k]
+                lv = ko["levels"]
+                r_en = role_en_map.get(ko["desc"], ko["desc"])
+                status_lines.append(f"[{k}] {r_en:10s} | HTF: {lv['dow']}|{lv['wave_phase']} | Hist: {len(ko['trades'])} | Live: {len(ko['pending'])}")
+        render_static_tv_png(
+            sym, job["sub_feat"], job["trades_full"], job["pending_list"], job["levels"], job["png_path"],
+            lookback_bars=job["chart_bars"], tf_label=tf_label, tf_desc=job["tf_desc"],
+            htf_overlays=tf_obj.get("htf_overlays", []),
+            htf_pending=tf_obj.get("htf_pending", []),
+            tf_status_lines=status_lines,
+        )
+        png_count += 1
 
     html_path = REPORT_DIR / "tradingview_signals.html"
     build_interactive_tv_html(html_payload, html_path)

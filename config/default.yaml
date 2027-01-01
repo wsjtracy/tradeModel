@@ -1,3 +1,4 @@
+data_source: vision
 exchange:
   maker_fee: 0.0002
   taker_fee: 0.0005

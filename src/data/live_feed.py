@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 from typing import Any, Dict, List
 
 import numpy as np
 import pandas as pd
 import requests
+import yaml
 
 from src.data.downloader import INTERVAL_MS, KLINE_COLS
 from src.data.proxy import get_requests_proxies
@@ -25,13 +27,27 @@ VISION_API_BASE = "https://data-api.binance.vision"
 
 # In-process flag cached once fapi returns 451/403 so subsequent calls skip doomed retries.
 _USE_VISION_FALLBACK = False
+_CONFIG_SOURCE_CACHE: str | None = None
 
 
 def _data_source_mode() -> str:
-    mode = os.environ.get("BINANCE_DATA_SOURCE", "auto").strip().lower()
-    if mode in ("vision", "fapi", "auto"):
-        return mode
-    return "auto"
+    global _CONFIG_SOURCE_CACHE
+    env_mode = os.environ.get("BINANCE_DATA_SOURCE", "").strip().lower()
+    if env_mode in ("vision", "fapi", "auto"):
+        return env_mode
+    if _CONFIG_SOURCE_CACHE is None:
+        cfg_path = Path(__file__).resolve().parents[2] / "config" / "default.yaml"
+        val = "vision"
+        if cfg_path.exists():
+            try:
+                cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+                raw = str(cfg.get("data_source", "vision")).strip().lower()
+                if raw in ("vision", "fapi", "auto"):
+                    val = raw
+            except Exception:
+                pass
+        _CONFIG_SOURCE_CACHE = val
+    return _CONFIG_SOURCE_CACHE
 
 
 def _session() -> requests.Session:

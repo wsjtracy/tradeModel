@@ -1,19 +1,23 @@
-"""TradingView-style Multi-Timeframe Interactive HTML & High-Res Static PNG Signal Chart Generator.
+"""TradingView-style Interactive HTML & High-Res Static PNG Signal Chart Generator.
 
-Visual convention (TradingView Dark Theme #131722):
-  - Long Entry   : Bright green upward triangle (▲)
-  - Short Entry  : Bright red downward triangle (▼)
-  - Winning Exit : Bright green '+' marker (+X.XXR)
-  - Losing Exit  : Bright red '−' marker (-X.XXR)
-  - Dynamic SL/TP: Translucent red SL zone & green TP zone (with optional dashed TP1)
-  - Timeframes   : 15M+1H (山寨短线, altcoins only) | 1H+4H (主力日内) | 4H+1D (A++狙击)
+Features:
+  - TradingView Dark Theme (#131722)
+  - Long Entry   : Bright green upward triangle (▲) + period label
+  - Short Entry  : Bright red downward triangle (▼) + period label
+  - Winning Exit : Bright green '+' marker (+X.XR)
+  - Losing Exit  : Bright red '−' marker (-X.XR)
+  - HTF Overlays : On lower timeframes (15M / 1H), clearly displays higher-TF markers:
+      * [1H] (1H+4H 主力日内) in Amber/Gold (#f59e0b)
+      * [4H] (4H+1D A++狙击) in Bright Cyan (#22d3ee) with vertical guide line
+  - Per-Row TF Bar: Every timeframe (4H+1D, 1H+4H, 15M+1H) occupies its own dedicated row.
 """
 
 from __future__ import annotations
 
+import bisect
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import matplotlib
 matplotlib.use("Agg")
@@ -22,8 +26,73 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
-plt.rcParams["axes.unicode_minus"] = False
+HTF_HIERARCHY = {
+    "15M+1H": ["4H+1D", "1H+4H"],
+    "1H+4H": ["4H+1D"],
+    "4H+1D": [],
+}
+
+TF_SHORT = {
+    "15M+1H": "15M",
+    "1H+4H": "1H",
+    "4H+1D": "4H",
+}
+
+TF_COLOR = {
+    "4H+1D": "#22d3ee",  # Bright cyan for A++ sniper 4H+1D
+    "1H+4H": "#f59e0b",  # Amber/gold for 1H+4H intraday
+    "15M+1H": "#c084fc", # Purple for 15M+1H altcoin scalp
+}
+
+
+def attach_htf_overlays(html_payload: Dict[str, Any]) -> None:
+    """In-place map higher-timeframe closed trades & pending setups onto lower-TF candle indices."""
+    for sym, s_obj in html_payload.get("symbols", {}).items():
+        tfs = s_obj.get("timeframes", {})
+        for tf_label, tf_data in tfs.items():
+            higher_list = HTF_HIERARCHY.get(tf_label, [])
+            candles = tf_data.get("candles", [])
+            if not candles or not higher_list:
+                tf_data["htf_overlays"] = []
+                tf_data["htf_pending"] = []
+                continue
+
+            c_times = [c[0] for c in candles]  # sorted 'YYYY-MM-DD HH:MM' strings
+            t_min, t_max = c_times[0], c_times[-1]
+
+            def _map_idx(ts_str: str) -> int:
+                s = str(ts_str)[:16]
+                pos = bisect.bisect_left(c_times, s)
+                return min(max(pos, 0), len(c_times) - 1)
+
+            overlays: List[Dict[str, Any]] = []
+            h_pending: List[Dict[str, Any]] = []
+
+            for h_tf in higher_list:
+                h_data = tfs.get(h_tf)
+                if not h_data:
+                    continue
+                h_short = TF_SHORT.get(h_tf, h_tf)
+                h_role = h_data.get("desc", h_tf)
+                for tr in h_data.get("trades", []):
+                    if tr["xt"] < t_min or tr["et"] > t_max:
+                        continue
+                    ov = dict(tr)
+                    ov["tf"] = h_tf
+                    ov["tf_short"] = h_short
+                    ov["role"] = h_role
+                    ov["ei"] = _map_idx(tr["et"])
+                    ov["xi"] = _map_idx(tr["xt"])
+                    overlays.append(ov)
+                for p in h_data.get("pending", []):
+                    hp = dict(p)
+                    hp["tf"] = h_tf
+                    hp["tf_short"] = h_short
+                    hp["role"] = h_role
+                    h_pending.append(hp)
+
+            tf_data["htf_overlays"] = overlays
+            tf_data["htf_pending"] = h_pending
 
 
 def render_static_tv_png(
@@ -35,7 +104,10 @@ def render_static_tv_png(
     out_path: Path,
     lookback_bars: int = 360,
     tf_label: str = "1H+4H",
-    tf_desc: str = "主力日内",
+    tf_desc: str = "",
+    htf_overlays: Optional[List[Dict[str, Any]]] = None,
+    htf_pending: Optional[List[Dict[str, Any]]] = None,
+    tf_status_lines: Optional[List[str]] = None,
 ) -> None:
     sub = df_bars.iloc[-lookback_bars:].reset_index(drop=True)
     if sub.empty:
@@ -47,13 +119,15 @@ def render_static_tv_png(
     dt_to_idx = {ts: i for i, ts in enumerate(sub["datetime"])}
 
     def _find_idx(ts_val: pd.Timestamp) -> int:
+        if ts_val.tzinfo is None:
+            ts_val = ts_val.tz_localize("UTC")
         if ts_val in dt_to_idx:
             return dt_to_idx[ts_val]
         pos = int(sub["datetime"].searchsorted(ts_val, side="left"))
         return min(max(pos, 0), n - 1)
 
-    fig = plt.figure(figsize=(16, 8.8), facecolor="#131722")
-    gs = fig.add_gridspec(2, 1, height_ratios=[4.2, 1.0], hspace=0.05)
+    fig = plt.figure(figsize=(16.5, 9.4), facecolor="#131722")
+    gs = fig.add_gridspec(2, 1, height_ratios=[4.3, 1.0], hspace=0.05)
     ax = fig.add_subplot(gs[0], facecolor="#131722")
     ax_v = fig.add_subplot(gs[1], facecolor="#131722", sharex=ax)
 
@@ -68,7 +142,7 @@ def render_static_tv_png(
     colors = np.where(up, "#26a69a", "#ef5350")
     ax.vlines(xs, lo, hi, color=colors, linewidth=0.9, zorder=2)
     body_lo = np.minimum(op, cl)
-    body_h = np.maximum(np.abs(cl - op), (hi.max() - lo.min()) * 0.0008)
+    body_h = np.maximum(np.abs(cl - op), max(hi.max() - lo.min(), 1e-9) * 0.0008)
     for i in range(n):
         ax.add_patch(
             mpatches.Rectangle(
@@ -84,7 +158,6 @@ def render_static_tv_png(
 
     ax_v.bar(xs, vol, width=0.68, color=colors, alpha=0.45)
 
-    p_fmt = ",.4f" if cl[-1] < 10 else ",.2f"
     for lvl_key, lbl, col in [
         ("pdh", "PDH", "#f59e0b"),
         ("pdl", "PDL", "#f59e0b"),
@@ -94,28 +167,28 @@ def render_static_tv_png(
         val = levels.get(lvl_key)
         if val is not None and not np.isnan(val):
             ax.axhline(val, color=col, ls=":", lw=1.0, alpha=0.65, zorder=1)
-            ax.text(n + 1.0, val, f"{lbl} {val:{p_fmt}}", color=col, fontsize=7.5, va="center", fontweight="bold")
+            px_s = f"{val:,.4f}" if val < 10 else f"{val:,.1f}"
+            ax.text(n + 1.0, val, f"{lbl} {px_s}", color=col, fontsize=7.5, va="center", fontweight="bold")
 
     y_span = max(hi.max() - lo.min(), 1e-9)
     pad_px = y_span * 0.025
+    cur_short = TF_SHORT.get(tf_label, tf_label)
 
-    win_cnt = 0
-    loss_cnt = 0
-    sum_r = 0.0
+    # Current TF trades
+    win_cnt, loss_cnt, sum_r = 0, 0, 0.0
     for tr in trades:
         ent_dt = pd.Timestamp(tr["entry_time"])
         ex_dt = pd.Timestamp(tr["exit_time"])
         if ex_dt < t_min or ent_dt > t_max:
             continue
         i_ent = _find_idx(ent_dt)
-        i_ex = max(i_ent, _find_idx(ex_dt))
+        i_ex = max(_find_idx(ex_dt), i_ent)
         d = int(tr["direction"])
         e_px = float(tr["entry_price"])
         sl_px = float(tr["stop_price"])
         tp2_px = float(tr.get("tp2_price", float("nan")))
         if np.isnan(tp2_px):
             tp2_px = e_px + d * 2.0 * abs(e_px - sl_px)
-        tp1_px = float(tr.get("tp1_price", float("nan")))
         ex_px = float(tr["exit_price"])
         net_r = float(tr["r_multiple"])
         is_win = float(tr["net_pnl"]) > 0
@@ -128,41 +201,88 @@ def render_static_tv_png(
         w = max(i_ex - i_ent, 2)
         ax.add_patch(mpatches.Rectangle((i_ent, min(e_px, sl_px)), w, abs(e_px - sl_px), facecolor="#ef5350", alpha=0.14, edgecolor="#ef5350", linewidth=0.5, zorder=1))
         ax.add_patch(mpatches.Rectangle((i_ent, min(e_px, tp2_px)), w, abs(tp2_px - e_px), facecolor="#26a69a", alpha=0.14, edgecolor="#26a69a", linewidth=0.5, zorder=1))
-        if not np.isnan(tp1_px):
-            ax.plot([i_ent, i_ent + w], [tp1_px, tp1_px], color="#26a69a", ls="--", lw=0.7, alpha=0.6)
-
         line_col = "#00e676" if is_win else "#ff5252"
         ax.plot([i_ent, i_ex], [e_px, ex_px], color=line_col, ls="--", lw=0.9, alpha=0.75, zorder=4)
 
         if d > 0:
-            ax.scatter([i_ent], [lo[i_ent] - pad_px], marker="^", s=110, color="#00e676", edgecolor="#0f172a", linewidth=0.7, zorder=6)
+            ax.scatter([i_ent], [lo[i_ent] - pad_px], marker="^", s=95, color="#00e676", edgecolor="#0f172a", linewidth=0.7, zorder=6)
+            ax.text(i_ent, lo[i_ent] - pad_px * 1.9, cur_short, color="#69f0ae", fontsize=6.5, ha="center", va="top", fontweight="bold", zorder=6)
         else:
-            ax.scatter([i_ent], [hi[i_ent] + pad_px], marker="v", s=110, color="#ff5252", edgecolor="#0f172a", linewidth=0.7, zorder=6)
+            ax.scatter([i_ent], [hi[i_ent] + pad_px], marker="v", s=95, color="#ff5252", edgecolor="#0f172a", linewidth=0.7, zorder=6)
+            ax.text(i_ent, hi[i_ent] + pad_px * 1.9, cur_short, color="#ff8a80", fontsize=6.5, ha="center", va="bottom", fontweight="bold", zorder=6)
 
         ex_y = hi[i_ex] + pad_px if is_win else lo[i_ex] - pad_px
         if is_win:
-            ax.text(i_ex, ex_y, "+", color="#00e676", fontsize=17, fontweight="bold", ha="center", va="center", zorder=7)
+            ax.text(i_ex, ex_y, "+", color="#00e676", fontsize=16, fontweight="bold", ha="center", va="center", zorder=7)
             ax.text(i_ex, ex_y + pad_px * 0.9, f"{net_r:+.1f}R", color="#69f0ae", fontsize=7.0, fontweight="bold", ha="center", va="bottom", zorder=7)
         else:
-            ax.text(i_ex, ex_y, "−", color="#ff5252", fontsize=19, fontweight="bold", ha="center", va="center", zorder=7)
+            ax.text(i_ex, ex_y, "−", color="#ff5252", fontsize=18, fontweight="bold", ha="center", va="center", zorder=7)
             ax.text(i_ex, ex_y - pad_px * 0.9, f"{net_r:+.1f}R", color="#ff8a80", fontsize=7.0, fontweight="bold", ha="center", va="top", zorder=7)
 
-    for ps in pending_signals:
+    # Higher-Timeframe Overlays ([1H] amber, [4H] cyan)
+    for ov in (htf_overlays or []):
+        ent_dt = pd.Timestamp(ov["et"])
+        ex_dt = pd.Timestamp(ov["xt"])
+        if ent_dt.tzinfo is None:
+            ent_dt = ent_dt.tz_localize("UTC")
+        if ex_dt.tzinfo is None:
+            ex_dt = ex_dt.tz_localize("UTC")
+        if ex_dt < t_min or ent_dt > t_max:
+            continue
+        i_ent = _find_idx(ent_dt)
+        i_ex = max(_find_idx(ex_dt), i_ent)
+        h_tf = str(ov.get("tf", ""))
+        h_short = str(ov.get("tf_short", TF_SHORT.get(h_tf, h_tf)))
+        h_col = TF_COLOR.get(h_tf, "#22d3ee")
+        d = int(ov["dir"])
+        e_px = float(ov["entry"])
+        ex_px = float(ov["exit"])
+        is_win = float(ov["pnl"]) > 0
+        net_r = float(ov["r"])
+
+        if h_tf == "4H+1D":
+            ax.axvline(i_ent, color=h_col, ls=":", lw=0.85, alpha=0.45, zorder=1)
+        ax.plot([i_ent, i_ex], [e_px, ex_px], color=h_col, ls="-.", lw=1.15, alpha=0.75, zorder=5)
+
+        m_pad = pad_px * (3.1 if h_tf == "4H+1D" else 2.4)
+        mk_sz = 190 if h_tf == "4H+1D" else 145
+        if d > 0:
+            ax.scatter([i_ent], [lo[i_ent] - m_pad], marker="^", s=mk_sz, color="#00e676", edgecolor=h_col, linewidth=2.0, zorder=8)
+            ax.text(i_ent, lo[i_ent] - m_pad - pad_px * 1.1, f"[{h_short}]", color="#0f172a", fontsize=7.0, fontweight="bold", ha="center", va="top",
+                    bbox=dict(boxstyle="round,pad=0.18", facecolor=h_col, edgecolor="none", alpha=0.95), zorder=9)
+        else:
+            ax.scatter([i_ent], [hi[i_ent] + m_pad], marker="v", s=mk_sz, color="#ff5252", edgecolor=h_col, linewidth=2.0, zorder=8)
+            ax.text(i_ent, hi[i_ent] + m_pad + pad_px * 1.1, f"[{h_short}]", color="#0f172a", fontsize=7.0, fontweight="bold", ha="center", va="bottom",
+                    bbox=dict(boxstyle="round,pad=0.18", facecolor=h_col, edgecolor="none", alpha=0.95), zorder=9)
+
+        ex_y = hi[i_ex] + m_pad if is_win else lo[i_ex] - m_pad
+        ex_lbl = f"{'+' if is_win else '−'}{h_short} {net_r:+.1f}R"
+        ax.text(i_ex, ex_y, ex_lbl, color=h_col, fontsize=7.2, fontweight="bold", ha="center", va="center",
+                bbox=dict(boxstyle="round,pad=0.16", facecolor="#131722", edgecolor=h_col, linewidth=0.9, alpha=0.92), zorder=9)
+
+    # Pending setups (current TF + overlaid HTF)
+    all_pend = [(cur_short, "#fde047", ps) for ps in pending_signals]
+    for hp in (htf_pending or []):
+        h_tf = str(hp.get("tf", ""))
+        all_pend.append((str(hp.get("tf_short", h_tf)), TF_COLOR.get(h_tf, "#22d3ee"), hp))
+
+    for p_lbl, p_col, ps in all_pend:
         d = int(ps["dir"])
-        ep = float(ps["entry_price"])
-        sp = float(ps["stop_price"])
-        tp = float(ps["tp2_price"])
+        ep = float(ps.get("entry_price", ps.get("entry", 0)))
+        sp = float(ps.get("stop_price", ps.get("sl", 0)))
+        tp = float(ps.get("tp2_price", ps.get("tp2", 0)))
+        rr = float(ps.get("planned_rr", ps.get("rr", 2.0)))
         i_s = max(n - 6, 0)
-        ax.add_patch(mpatches.Rectangle((i_s, min(ep, sp)), 10, abs(ep - sp), facecolor="#ef5350", alpha=0.22, edgecolor="#ff5252", ls="--", lw=0.9, zorder=5))
-        ax.add_patch(mpatches.Rectangle((i_s, min(ep, tp)), 10, abs(tp - ep), facecolor="#26a69a", alpha=0.22, edgecolor="#00e676", ls="--", lw=0.9, zorder=5))
-        ax.plot([i_s, i_s + 10], [ep, ep], color="#eab308", lw=1.3, ls="-", zorder=6)
-        ax.text(i_s + 10.5, ep, f"PENDING {'LONG' if d > 0 else 'SHORT'} {ep:{p_fmt}} ({ps['planned_rr']:.1f}R)", color="#fde047", fontsize=7.5, fontweight="bold", va="center")
+        ax.add_patch(mpatches.Rectangle((i_s, min(ep, sp)), 10, abs(ep - sp), facecolor="#ef5350", alpha=0.16, edgecolor=p_col, ls="--", lw=0.8, zorder=5))
+        ax.add_patch(mpatches.Rectangle((i_s, min(ep, tp)), 10, abs(tp - ep), facecolor="#26a69a", alpha=0.16, edgecolor=p_col, ls="--", lw=0.8, zorder=5))
+        ax.plot([i_s, i_s + 10], [ep, ep], color=p_col, lw=1.3, zorder=6)
+        ep_s = f"{ep:,.4f}" if ep < 10 else f"{ep:,.1f}"
+        ax.text(i_s + 10.5, ep, f"LIVE [{p_lbl}] {'LONG' if d > 0 else 'SHORT'} {ep_s} ({rr:.1f}R)", color=p_col, fontsize=7.2, fontweight="bold", va="center")
 
     step = max(n // 10, 1)
     ticks = list(range(0, n, step))
-    date_fmt = "%m-%d" if tf_label.startswith("4H") else "%m-%d %H:%M"
     ax_v.set_xticks(ticks)
-    ax_v.set_xticklabels([sub["datetime"].iloc[i].strftime(date_fmt) for i in ticks], color="#94a3b8", fontsize=8.5)
+    ax_v.set_xticklabels([sub["datetime"].iloc[i].strftime("%m-%d %H:%M") for i in ticks], color="#94a3b8", fontsize=8.5)
     plt.setp(ax.get_xticklabels(), visible=False)
     for a in (ax, ax_v):
         a.grid(True, color="#2a2e39", linewidth=0.6, alpha=0.7)
@@ -175,32 +295,27 @@ def render_static_tv_png(
         a.yaxis.set_label_position("right")
 
     ax.set_xlim(-2, n + 20)
-    ax.set_ylim(lo.min() - y_span * 0.10, hi.max() + y_span * 0.12)
+    ax.set_ylim(lo.min() - y_span * 0.17, hi.max() + y_span * 0.19)
     ax_v.set_ylabel("Vol", color="#787b86", fontsize=8.5)
 
-    htf_tag = tf_label.split("+")[-1] if "+" in tf_label else "4H"
-    phase_str = f"{htf_tag} {levels.get('dow', 'RNG')} | {levels.get('wave_phase', 'NONE')}"
+    phase_str = f"HTF {levels.get('dow', 'RNG')} | {levels.get('wave_phase', 'NONE')}"
     tot = win_cnt + loss_cnt
     wr = (win_cnt / tot * 100.0) if tot else 0.0
-    role_tag = f" ({tf_desc})" if tf_desc else ""
-    ax.set_title(
-        f"{symbol} · {tf_label}{role_tag}   |   Trades: {tot} ({win_cnt}W/{loss_cnt}L, WR {wr:.1f}%, {sum_r:+.1f}R)   |   {phase_str}",
-        color="#e2e8f0",
-        fontsize=12.0,
-        fontweight="bold",
-        loc="left",
-        pad=10,
-    )
+    role_en = {"A++狙击": "A++ Sniper", "主力日内": "Intraday", "山寨短线": "Alt Scalp"}.get(tf_desc, tf_desc)
+    title = f"{symbol} · {tf_label} ({role_en})  |  Trades: {tot} ({win_cnt}W/{loss_cnt}L, WR {wr:.1f}%, {sum_r:+.1f}R)  |  {phase_str}"
+    if tf_status_lines:
+        title += "\n" + "\n".join(tf_status_lines)
+    ax.set_title(title, color="#e2e8f0", fontsize=10.5, fontweight="bold", loc="left", pad=10, linespacing=1.35)
 
     legend_handles = [
-        plt.Line2D([0], [0], marker="^", color="w", label="Long Entry (▲)", markerfacecolor="#00e676", markeredgecolor="#0f172a", markersize=10, linestyle="None"),
-        plt.Line2D([0], [0], marker="v", color="w", label="Short Entry (▼)", markerfacecolor="#ff5252", markeredgecolor="#0f172a", markersize=10, linestyle="None"),
-        plt.Line2D([0], [0], marker="+", color="#00e676", label="Win Exit (+)", markersize=12, markeredgewidth=2.5, linestyle="None"),
-        plt.Line2D([0], [0], marker="_", color="#ff5252", label="Loss Exit (-)", markersize=12, markeredgewidth=2.5, linestyle="None"),
-        mpatches.Patch(facecolor="#26a69a", alpha=0.35, edgecolor="#26a69a", label="Dynamic TP Zone"),
-        mpatches.Patch(facecolor="#ef5350", alpha=0.35, edgecolor="#ef5350", label="Dynamic SL Zone"),
+        plt.Line2D([0], [0], marker="^", color="w", label=f"Long ({cur_short})", markerfacecolor="#00e676", markeredgecolor="#0f172a", markersize=9, linestyle="None"),
+        plt.Line2D([0], [0], marker="v", color="w", label=f"Short ({cur_short})", markerfacecolor="#ff5252", markeredgecolor="#0f172a", markersize=9, linestyle="None"),
+        plt.Line2D([0], [0], marker="+", color="#00e676", label="Win (+)", markersize=11, markeredgewidth=2.2, linestyle="None"),
+        plt.Line2D([0], [0], marker="_", color="#ff5252", label="Loss (−)", markersize=11, markeredgewidth=2.2, linestyle="None"),
+        mpatches.Patch(facecolor="#22d3ee", edgecolor="#22d3ee", label="[4H] HTF 4H+1D"),
+        mpatches.Patch(facecolor="#f59e0b", edgecolor="#f59e0b", label="[1H] Mid 1H+4H"),
     ]
-    ax.legend(handles=legend_handles, loc="upper left", facecolor="#1e222d", edgecolor="#363a45", labelcolor="#d1d4dc", fontsize=8.5, ncol=3)
+    ax.legend(handles=legend_handles, loc="upper left", facecolor="#1e222d", edgecolor="#363a45", labelcolor="#d1d4dc", fontsize=8.0, ncol=3)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=150, bbox_inches="tight", facecolor="#131722")
@@ -209,6 +324,7 @@ def render_static_tv_png(
 
 def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
     """Write a completely self-contained multi-timeframe TradingView-dark interactive HTML chart."""
+    attach_htf_overlays(payload)
     data_json = json.dumps(payload, separators=(",", ":"))
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -224,26 +340,34 @@ def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
   .btn {{ background: #2a2e39; color: #d1d4dc; border: 1px solid #363a45; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; cursor: pointer; }}
   .btn:hover:not(:disabled) {{ background: #363a45; }}
   .btn.active {{ background: #2962ff; border-color: #2962ff; color: #fff; font-weight: 600; }}
-  .btn.tf-active {{ background: #16a34a; border-color: #16a34a; color: #fff; font-weight: 700; }}
-  .btn.tf-15m.tf-active {{ background: #9333ea; border-color: #9333ea; }}
-  .btn.tf-1h.tf-active {{ background: #ca8a04; border-color: #ca8a04; }}
+  .btn.htf-on {{ background: #0e7490; border-color: #22d3ee; color: #ecfeff; font-weight: 600; }}
   .btn:disabled {{ opacity: 0.35; cursor: not-allowed; }}
   .sep {{ width: 1px; height: 18px; background: #363a45; margin: 0 3px; }}
-  .tf-note {{ width: 100%; background: #181c27; border-bottom: 1px solid #2a2e39; padding: 4px 12px; font-size: 11.5px; color: #94a3b8; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }}
-  .badge {{ display: inline-block; padding: 1px 6px; border-radius: 3px; font-weight: 700; font-size: 10.5px; margin-right: 4px; }}
-  .b-4h {{ background: #14532d; color: #4ade80; }}
-  .b-1h {{ background: #422006; color: #facc15; }}
-  .b-15m {{ background: #3b0764; color: #d8b4fe; }}
-  .legend {{ margin-left: auto; font-size: 11.5px; display: flex; gap: 10px; align-items: center; color: #94a3b8; }}
+  .tf-panel {{ display: flex; flex-direction: column; gap: 2px; background: #181c27; border-bottom: 1px solid #2a2e39; padding: 4px 12px; }}
+  .tf-row {{ display: flex; align-items: center; gap: 10px; padding: 2px 6px; border-radius: 4px; font-size: 11.5px; color: #94a3b8; cursor: pointer; border: 1px solid transparent; }}
+  .tf-row:hover {{ background: #222736; }}
+  .tf-row.row-active {{ background: #1f2937; border-color: #38bdf8; color: #f1f5f9; }}
+  .tf-row.row-disabled {{ opacity: 0.38; cursor: not-allowed; }}
+  .tf-pill {{ display: inline-block; min-width: 60px; text-align: center; padding: 1px 6px; border-radius: 3px; font-weight: 700; font-size: 10.5px; }}
+  .p-4h {{ background: #083344; color: #22d3ee; border: 1px solid #0891b2; }}
+  .p-1h {{ background: #451a03; color: #fbbf24; border: 1px solid #d97706; }}
+  .p-15m {{ background: #3b0764; color: #d8b4fe; border: 1px solid #9333ea; }}
+  .tf-role {{ min-width: 72px; font-weight: 600; }}
+  .tf-htf {{ min-width: 155px; color: #cbd5e1; }}
+  .tf-stat {{ min-width: 110px; }}
+  .tf-live {{ color: #fde047; font-weight: 700; }}
+  .legend {{ margin-left: auto; font-size: 11px; display: flex; gap: 10px; align-items: center; color: #94a3b8; }}
   .g {{ color: #00e676; font-weight: 700; }}
   .r {{ color: #ff5252; font-weight: 700; }}
+  .c {{ color: #22d3ee; font-weight: 700; }}
+  .a {{ color: #f59e0b; font-weight: 700; }}
   .main {{ flex: 1; display: flex; min-height: 0; }}
   .chart-wrap {{ flex: 1; position: relative; min-width: 0; }}
   canvas {{ display: block; width: 100%; height: 100%; cursor: crosshair; }}
-  .hud {{ position: absolute; top: 8px; left: 10px; pointer-events: none; font-size: 11.5px; line-height: 1.5; background: rgba(19,23,34,0.86); padding: 5px 9px; border-radius: 4px; border: 1px solid #2a2e39; }}
-  .tooltip {{ position: absolute; display: none; pointer-events: none; background: rgba(30,34,45,0.97); border: 1px solid #434651; border-radius: 6px; padding: 9px 11px; font-size: 12px; line-height: 1.45; z-index: 20; min-width: 235px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }}
-  .sidebar {{ width: 295px; background: #1e222d; border-left: 1px solid #2a2e39; display: flex; flex-direction: column; }}
-  .sb-head {{ padding: 8px 10px; font-size: 12px; font-weight: 700; border-bottom: 1px solid #2a2e39; color: #e2e8f0; display: flex; justify-content: space-between; }}
+  .hud {{ position: absolute; top: 8px; left: 10px; pointer-events: none; font-size: 11.5px; line-height: 1.5; background: rgba(19,23,34,0.88); padding: 5px 9px; border-radius: 4px; border: 1px solid #2a2e39; }}
+  .tooltip {{ position: absolute; display: none; pointer-events: none; background: rgba(30,34,45,0.97); border: 1px solid #434651; border-radius: 6px; padding: 9px 11px; font-size: 12px; line-height: 1.45; z-index: 20; min-width: 245px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }}
+  .sidebar {{ width: 305px; background: #1e222d; border-left: 1px solid #2a2e39; display: flex; flex-direction: column; }}
+  .sb-head {{ padding: 8px 10px; font-size: 12px; font-weight: 700; border-bottom: 1px solid #2a2e39; color: #e2e8f0; display: flex; justify-content: space-between; align-items: center; }}
   .sb-list {{ flex: 1; overflow-y: auto; }}
   .t-item {{ padding: 7px 10px; border-bottom: 1px solid #262b36; font-size: 11.5px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }}
   .t-item:hover {{ background: #262b36; }}
@@ -255,8 +379,6 @@ def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
   <span class="brand">TV MTF Signals · 50x</span>
   <div id="sym-btns" style="display:flex;gap:4px;flex-wrap:wrap;"></div>
   <div class="sep"></div>
-  <div id="tf-btns" style="display:flex;gap:4px;"></div>
-  <div class="sep"></div>
   <div id="rng-btns" style="display:flex;gap:4px;">
     <button class="btn" data-bars="168">Short</button>
     <button class="btn active" data-bars="360">Mid</button>
@@ -266,18 +388,18 @@ def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
   <div class="sep"></div>
   <button class="btn active" id="toggle-boxes">SL/TP</button>
   <button class="btn active" id="toggle-lvls">PDH/Asia</button>
-</div>
-<div class="tf-note">
-  <span><span class="badge b-4h">4H+1D</span>A++狙击 (PF 2.03 / 低回撤)</span>
-  <span><span class="badge b-1h">1H+4H</span>主力日内 (13币全胜 / 抗1.5x成本)</span>
-  <span><span class="badge b-15m">15M+1H</span>山寨短线 (仅山寨启用，建议轻仓Maker挂单)</span>
+  <button class="btn htf-on" id="toggle-htf">HTF大级别</button>
   <div class="legend">
-    <span><span class="g">▲</span>做多</span>
-    <span><span class="r">▼</span>做空</span>
-    <span><span class="g">+</span>盈利</span>
-    <span><span class="r">−</span>亏损</span>
+    <span><span class="g">▲</span>多</span>
+    <span><span class="r">▼</span>空</span>
+    <span><span class="g">+</span>盈</span>
+    <span><span class="r">−</span>亏</span>
+    <span><span class="c">[4H]</span>4H+1D</span>
+    <span><span class="a">[1H]</span>1H+4H</span>
   </div>
 </div>
+<!-- Each timeframe rendered on its OWN dedicated row! -->
+<div class="tf-panel" id="tf-panel"></div>
 <div class="main">
   <div class="chart-wrap">
     <canvas id="cv"></canvas>
@@ -292,12 +414,14 @@ def build_interactive_tv_html(payload: Dict[str, Any], out_path: Path) -> None:
 
 <script>
 const DATA = {data_json};
-const ALL_TFS = ["15M+1H", "1H+4H", "4H+1D"];
+const ALL_TFS = ["4H+1D", "1H+4H", "15M+1H"];
+const TF_SHORT = {{"4H+1D":"4H","1H+4H":"1H","15M+1H":"15M"}};
+const TF_COLOR = {{"4H+1D":"#22d3ee","1H+4H":"#f59e0b","15M+1H":"#c084fc"}};
 const syms = Object.keys(DATA.symbols);
 let curSym = syms[0];
 let curTF = "1H+4H";
 let viewStart = 0, viewCount = 360;
-let showBoxes = true, showLvls = true;
+let showBoxes = true, showLvls = true, showHTF = true;
 let isDrag = false, dragX = 0, dragStart = 0;
 let mouseX = -1, mouseY = -1;
 let hitTrades = [];
@@ -315,33 +439,49 @@ function curData() {{
   return sObj.timeframes[curTF];
 }}
 
-function tfBadgeClass(tf) {{
-  if (tf === "4H+1D") return "b-4h";
-  if (tf === "15M+1H") return "b-15m";
-  return "b-1h";
+function pillCls(tf) {{
+  return tf === "4H+1D" ? "p-4h" : (tf === "15M+1H" ? "p-15m" : "p-1h");
 }}
 
-function renderTfButtons() {{
-  const box = document.getElementById('tf-btns');
-  box.innerHTML = '';
+function fmtPx(p) {{
+  return p < 1 ? p.toFixed(4) : (p < 100 ? p.toFixed(3) : p.toFixed(1));
+}}
+
+function renderTfPanel() {{
+  const panel = document.getElementById('tf-panel');
+  panel.innerHTML = '';
   const avail = DATA.symbols[curSym].timeframes;
   ALL_TFS.forEach(tf => {{
-    const b = document.createElement('button');
-    const extra = tf === "15M+1H" ? " tf-15m" : (tf === "1H+4H" ? " tf-1h" : "");
-    const enabled = !!avail[tf];
-    b.className = 'btn' + extra + (enabled && curTF === tf ? ' tf-active' : '');
-    b.textContent = tf;
-    b.disabled = !enabled;
-    b.title = enabled ? (avail[tf].desc || tf) : "仅山寨币启用 15M+1H 短线监控";
-    b.onclick = () => {{
-      if (!enabled) return;
+    const row = document.createElement('div');
+    const tObj = avail[tf];
+    if (!tObj) {{
+      row.className = 'tf-row row-disabled';
+      row.innerHTML = `<span class="tf-pill ${{pillCls(tf)}}">${{tf}}</span><span class="tf-role">山寨短线</span><span>主流币未启用该周期（点击切换山寨币查看）</span>`;
+      panel.appendChild(row);
+      return;
+    }}
+    const trs = tObj.trades || [];
+    const wins = trs.filter(x => x.pnl > 0).length;
+    const wr = trs.length ? (wins / trs.length * 100).toFixed(1) : "0.0";
+    const pend = tObj.pending || [];
+    const liveHtml = pend.length
+      ? pend.map(p => `<span class="tf-live">● ${{p.dir>0?'▲多':'▼空'}} ${{fmtPx(p.entry)}} (${{p.rr.toFixed(2)}}R · ${{p.src}})</span>`).join(' &nbsp; ')
+      : '<span style="color:#64748b">当前无活跃挂单</span>';
+    row.className = 'tf-row' + (curTF === tf ? ' row-active' : '');
+    row.innerHTML = `<span class="tf-pill ${{pillCls(tf)}}">${{tf}}</span>`
+      + `<span class="tf-role">${{tObj.desc || tf}}</span>`
+      + `<span class="tf-htf">大级别: <b>${{tObj.levels.dow}} | ${{tObj.levels.wave_phase}}</b></span>`
+      + `<span class="tf-stat">${{trs.length}}笔 · WR ${{wr}}%</span>`
+      + `<span>${{liveHtml}}</span>`
+      + (curTF === tf ? `<span style="margin-left:auto;color:#38bdf8;font-weight:700">◀ 当前主图</span>` : `<span style="margin-left:auto;color:#64748b">点击切换</span>`);
+    row.onclick = () => {{
       curTF = tf;
-      renderTfButtons();
+      renderTfPanel();
       setRange(viewCount);
       buildSidebar();
       draw();
     }};
-    box.appendChild(b);
+    panel.appendChild(row);
   }});
 }}
 
@@ -351,13 +491,13 @@ function initControls() {{
     const b = document.createElement('button');
     b.className = 'btn' + (i === 0 ? ' active' : '');
     b.textContent = s.replace('USDT','');
-    b.title = s + (DATA.symbols[s].is_major ? ' (主流: 1H+4H / 4H+1D)' : ' (山寨: 15M+1H / 1H+4H / 4H+1D)');
+    b.title = s + (DATA.symbols[s].is_major ? ' (主流)' : ' (山寨)');
     b.onclick = () => {{
       document.querySelectorAll('#sym-btns .btn').forEach(x => x.classList.remove('active'));
       b.classList.add('active');
       curSym = s;
       if (!DATA.symbols[curSym].timeframes[curTF]) curTF = "1H+4H";
-      renderTfButtons();
+      renderTfPanel();
       setRange(viewCount);
       buildSidebar();
       draw();
@@ -372,13 +512,10 @@ function initControls() {{
       draw();
     }};
   }});
-  document.getElementById('toggle-boxes').onclick = (e) => {{
-    showBoxes = !showBoxes; e.target.classList.toggle('active', showBoxes); draw();
-  }};
-  document.getElementById('toggle-lvls').onclick = (e) => {{
-    showLvls = !showLvls; e.target.classList.toggle('active', showLvls); draw();
-  }};
-  renderTfButtons();
+  document.getElementById('toggle-boxes').onclick = (e) => {{ showBoxes = !showBoxes; e.target.classList.toggle('active', showBoxes); draw(); }};
+  document.getElementById('toggle-lvls').onclick = (e) => {{ showLvls = !showLvls; e.target.classList.toggle('active', showLvls); draw(); }};
+  document.getElementById('toggle-htf').onclick = (e) => {{ showHTF = !showHTF; e.target.classList.toggle('htf-on', showHTF); draw(); }};
+  renderTfPanel();
 }}
 
 function setRange(bars) {{
@@ -393,25 +530,29 @@ function buildSidebar() {{
   list.innerHTML = '';
   const trs = d.trades.slice().reverse();
   const wins = trs.filter(t => t.pnl > 0).length;
-  document.getElementById('sb-title').innerHTML = `<span class="badge ${{tfBadgeClass(curTF)}}">${{curTF}}</span>${{curSym.replace('USDT','')}}`;
+  document.getElementById('sb-title').innerHTML = `<span class="tf-pill ${{pillCls(curTF)}}">${{curTF}}</span> ${{curSym.replace('USDT','')}}`;
   document.getElementById('sb-stat').textContent = `${{trs.length}}笔 · WR ${{trs.length ? (wins/trs.length*100).toFixed(0) : 0}}%`;
 
-  (d.pending || []).forEach(p => {{
+  const allLive = [];
+  (d.htf_pending || []).forEach(p => allLive.push({{...p, isHTF: true}}));
+  (d.pending || []).forEach(p => allLive.push({{...p, tf: curTF, isHTF: false}}));
+  allLive.forEach(p => {{
     const div = document.createElement('div');
     div.className = 't-item';
-    div.style.background = '#2a2414';
+    div.style.background = p.isHTF ? '#172536' : '#2a2414';
     const dc = p.dir > 0 ? 'g' : 'r';
-    div.innerHTML = `<div><span class="${{dc}}">${{p.dir > 0 ? '▲ LONG' : '▼ SHORT'}}</span> <span style="color:#fde047">[LIVE ${{curTF}}]</span><div class="t-sub">Limit ${{p.entry}} · ${{p.src}}</div></div><div style="text-align:right;color:#fde047"><b>${{p.rr.toFixed(2)}}R</b><div class="t-sub">SL ${{p.sl}}</div></div>`;
+    div.innerHTML = `<div><span class="tf-pill ${{pillCls(p.tf)}}">${{p.tf}}</span> <span class="${{dc}}">${{p.dir > 0 ? '▲ LONG' : '▼ SHORT'}}</span> <span style="color:#fde047">[LIVE]</span><div class="t-sub">Limit ${{fmtPx(p.entry)}} · ${{p.src}}</div></div><div style="text-align:right;color:#fde047"><b>${{p.rr.toFixed(2)}}R</b><div class="t-sub">SL ${{fmtPx(p.sl)}}</div></div>`;
     div.onclick = () => {{ setRange(168); draw(); }};
     list.appendChild(div);
   }});
+
   trs.slice(0, 200).forEach(t => {{
     const div = document.createElement('div');
     div.className = 't-item';
     const win = t.pnl > 0;
     const dc = t.dir > 0 ? 'g' : 'r';
     const rc = win ? 'g' : 'r';
-    div.innerHTML = `<div><span class="${{dc}}">${{t.dir > 0 ? '▲' : '▼'}}</span> ${{t.et.slice(5,16)}}<div class="t-sub">[${{curTF}}] ${{t.src}} · 计划${{t.rr.toFixed(2)}}R</div></div><div style="text-align:right"><span class="${{rc}}">${{win ? '+' : '−'}} ${{t.r >= 0 ? '+' : ''}}${{t.r.toFixed(2)}}R</span><div class="t-sub">${{t.pnl >= 0 ? '+' : ''}}$${{t.pnl.toFixed(0)}}</div></div>`;
+    div.innerHTML = `<div><span class="${{dc}}">${{t.dir > 0 ? '▲' : '▼'}}</span> <span class="tf-pill ${{pillCls(curTF)}}">${{TF_SHORT[curTF]}}</span> ${{t.et.slice(5,16)}}<div class="t-sub">${{t.src}} · 计划${{t.rr.toFixed(2)}}R</div></div><div style="text-align:right"><span class="${{rc}}">${{win ? '+' : '−'}} ${{t.r >= 0 ? '+' : ''}}${{t.r.toFixed(2)}}R</span><div class="t-sub">${{t.pnl >= 0 ? '+' : ''}}$${{t.pnl.toFixed(0)}}</div></div>`;
     div.onclick = () => {{
       const n = d.candles.length;
       viewCount = Math.min(200, n);
@@ -431,10 +572,6 @@ function resize() {{
   draw();
 }}
 
-function fmtPx(p) {{
-  return p < 1 ? p.toFixed(4) : (p < 100 ? p.toFixed(3) : p.toFixed(1));
-}}
-
 function draw() {{
   const W = cv.parentElement.clientWidth, H = cv.parentElement.clientHeight;
   if (W < 50 || H < 50) return;
@@ -445,9 +582,9 @@ function draw() {{
   const cnt = Math.max(15, Math.min(viewCount, n - i0));
   const i1 = i0 + cnt;
 
-  const padR = 76, padB = 26, padT = 14, padL = 6;
+  const padR = 78, padB = 26, padT = 16, padL = 6;
   const chartW = W - padL - padR;
-  const volH = Math.floor((H - padT - padB) * 0.16);
+  const volH = Math.floor((H - padT - padB) * 0.15);
   const priceH = H - padT - padB - volH - 6;
 
   ctx.fillStyle = '#131722';
@@ -461,12 +598,13 @@ function draw() {{
     if (c[5] > vMax) vMax = c[5];
   }}
   const span = Math.max(pMax - pMin, 1e-9);
-  pMin -= span * 0.08;
-  pMax += span * 0.10;
+  pMin -= span * 0.13;
+  pMax += span * 0.15;
 
   const xOf = i => padL + ((i - i0 + 0.5) / cnt) * chartW;
   const yOf = p => padT + (1 - (p - pMin) / (pMax - pMin)) * priceH;
   const bw = Math.max(1, (chartW / cnt) * 0.68);
+  const curShort = TF_SHORT[curTF] || curTF;
 
   ctx.strokeStyle = '#1e222d'; ctx.lineWidth = 1;
   for (let k = 0; k <= 6; k++) {{
@@ -504,10 +642,8 @@ function draw() {{
       if (t.xi < i0 - 2 || t.ei > i1 + 2) return;
       const x1 = xOf(Math.max(i0, t.ei)), x2 = Math.max(x1 + 4, xOf(Math.min(i1 - 1, t.xi)));
       const yE = yOf(t.entry), ySL = yOf(t.sl), yTP = yOf(t.tp2);
-      ctx.fillStyle = 'rgba(239,83,80,0.14)';
-      ctx.fillRect(x1, Math.min(yE, ySL), x2 - x1, Math.abs(ySL - yE));
-      ctx.fillStyle = 'rgba(38,166,154,0.14)';
-      ctx.fillRect(x1, Math.min(yE, yTP), x2 - x1, Math.abs(yTP - yE));
+      ctx.fillStyle = 'rgba(239,83,80,0.14)'; ctx.fillRect(x1, Math.min(yE, ySL), x2 - x1, Math.abs(ySL - yE));
+      ctx.fillStyle = 'rgba(38,166,154,0.14)'; ctx.fillRect(x1, Math.min(yE, yTP), x2 - x1, Math.abs(yTP - yE));
     }});
   }}
 
@@ -527,6 +663,7 @@ function draw() {{
     ctx.globalAlpha = 1;
   }}
 
+  // Current TF markers (with compact TF label)
   d.trades.forEach(t => {{
     if (t.xi < i0 - 1 || t.ei > i1 + 1) return;
     const win = t.pnl > 0;
@@ -545,30 +682,95 @@ function draw() {{
       ctx.moveTo(xe, ye + sz); ctx.lineTo(xe - sz*0.85, ye - sz*0.7); ctx.lineTo(xe + sz*0.85, ye - sz*0.7);
     }}
     ctx.closePath(); ctx.fill();
+    if (cnt <= 600) {{
+      ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = t.dir > 0 ? '#69f0ae' : '#ff8a80';
+      ctx.fillText(curShort, xe, ye + (t.dir > 0 ? sz + 9 : -sz - 3));
+    }}
     ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = win ? '#00e676' : '#ff5252';
     ctx.fillText(win ? '+' : '−', xx, yx);
     if (cnt <= 520) {{
-      ctx.font = 'bold 9.5px sans-serif';
+      ctx.font = 'bold 9px sans-serif';
       ctx.fillStyle = win ? '#69f0ae' : '#ff8a80';
       ctx.fillText((t.r >= 0 ? '+' : '') + t.r.toFixed(1) + 'R', xx, yx + (win ? -11 : 12));
     }}
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    hitTrades.push({{t, xe, ye, xx, yx}});
+    hitTrades.push({{t: {{...t, tf: curTF, role: d.desc}}, xe, ye, xx, yx}});
   }});
 
-  (d.pending || []).forEach(p => {{
+  // Higher-Timeframe Overlays ([1H] amber, [4H] cyan)
+  if (showHTF && d.htf_overlays) {{
+    d.htf_overlays.forEach(ov => {{
+      if (ov.xi < i0 - 1 || ov.ei > i1 + 1) return;
+      const win = ov.pnl > 0;
+      const hCol = TF_COLOR[ov.tf] || '#22d3ee';
+      const xe = xOf(ov.ei), xx = xOf(ov.xi);
+      const off = ov.tf === "4H+1D" ? 36 : 27;
+      const ye = ov.dir > 0 ? yOf(candles[ov.ei][3]) + off : yOf(candles[ov.ei][2]) - off;
+      const yx = win ? yOf(candles[ov.xi][2]) - off : yOf(candles[ov.xi][3]) + off;
+
+      if (ov.tf === "4H+1D") {{
+        ctx.save(); ctx.setLineDash([2,4]); ctx.strokeStyle = hCol; ctx.globalAlpha = 0.35;
+        ctx.beginPath(); ctx.moveTo(xe, padT); ctx.lineTo(xe, H - padB); ctx.stroke();
+        ctx.restore();
+      }}
+      ctx.save(); ctx.setLineDash([6,3]); ctx.strokeStyle = hCol; ctx.lineWidth = 1.3; ctx.globalAlpha = 0.8;
+      ctx.beginPath(); ctx.moveTo(xe, yOf(ov.entry)); ctx.lineTo(xx, yOf(ov.exit)); ctx.stroke();
+      ctx.restore();
+
+      // Outlined larger triangle
+      const sz = ov.tf === "4H+1D" ? 10.5 : 8.5;
+      ctx.fillStyle = ov.dir > 0 ? '#00e676' : '#ff5252';
+      ctx.strokeStyle = hCol; ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      if (ov.dir > 0) {{
+        ctx.moveTo(xe, ye - sz); ctx.lineTo(xe - sz*0.9, ye + sz*0.75); ctx.lineTo(xe + sz*0.9, ye + sz*0.75);
+      }} else {{
+        ctx.moveTo(xe, ye + sz); ctx.lineTo(xe - sz*0.9, ye - sz*0.75); ctx.lineTo(xe + sz*0.9, ye - sz*0.75);
+      }}
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      // Pill badge [4H] / [1H]
+      const bTxt = `[${{ov.tf_short}}]`;
+      ctx.font = 'bold 9.5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const by = ye + (ov.dir > 0 ? sz + 10 : -sz - 10);
+      ctx.fillStyle = hCol;
+      ctx.fillRect(xe - 14, by - 7, 28, 14);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(bTxt, xe, by + 0.5);
+
+      // Exit badge +4H / −1H
+      const eTxt = `${{win ? '+' : '−'}}${{ov.tf_short}}`;
+      ctx.fillStyle = '#131722';
+      ctx.fillRect(xx - 16, yx - 8, 32, 16);
+      ctx.strokeStyle = hCol; ctx.lineWidth = 1.1;
+      ctx.strokeRect(xx - 16, yx - 8, 32, 16);
+      ctx.fillStyle = hCol;
+      ctx.fillText(eTxt, xx, yx + 0.5);
+
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      hitTrades.push({{t: ov, xe, ye, xx, yx}});
+    }});
+  }}
+
+  // Pending live signal boxes (current TF + HTF overlays)
+  const pAll = (d.pending || []).map(p => ({{...p, pLbl: curShort, pCol: '#fde047'}}));
+  if (showHTF && d.htf_pending) {{
+    d.htf_pending.forEach(p => pAll.push({{...p, pLbl: p.tf_short, pCol: TF_COLOR[p.tf] || '#22d3ee'}}));
+  }}
+  pAll.forEach(p => {{
     const x1 = xOf(Math.max(i0, n - 5)), x2 = W - padR - 4;
     const yE = yOf(p.entry), yS = yOf(p.sl), yT = yOf(p.tp2);
-    ctx.fillStyle = 'rgba(239,83,80,0.18)'; ctx.fillRect(x1, Math.min(yE, yS), x2 - x1, Math.abs(yS - yE));
-    ctx.fillStyle = 'rgba(38,166,154,0.18)'; ctx.fillRect(x1, Math.min(yE, yT), x2 - x1, Math.abs(yT - yE));
-    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.5;
+    ctx.fillStyle = 'rgba(239,83,80,0.14)'; ctx.fillRect(x1, Math.min(yE, yS), x2 - x1, Math.abs(yS - yE));
+    ctx.fillStyle = 'rgba(38,166,154,0.14)'; ctx.fillRect(x1, Math.min(yE, yT), x2 - x1, Math.abs(yT - yE));
+    ctx.strokeStyle = p.pCol; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(x1, yE); ctx.lineTo(x2, yE); ctx.stroke();
-    ctx.fillStyle = '#fde047'; ctx.font = 'bold 10.5px sans-serif';
-    ctx.fillText(`LIVE [${{curTF}}] ${{p.dir>0?'LONG':'SHORT'}} ${{fmtPx(p.entry)}} (${{p.rr.toFixed(2)}}R)`, x1 + 4, yE - 5);
+    ctx.fillStyle = p.pCol; ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(`LIVE [${{p.pLbl}}] ${{p.dir>0?'LONG':'SHORT'}} ${{fmtPx(p.entry)}} (${{p.rr.toFixed(2)}}R)`, x1 + 4, yE - 5);
   }});
 
-  const roleBadge = `<span class="badge ${{tfBadgeClass(curTF)}}">${{curTF}} · ${{d.desc}}</span>`;
+  const roleBadge = `<span class="tf-pill ${{pillCls(curTF)}}">${{curTF}} · ${{d.desc}}</span>`;
   if (mouseX >= padL && mouseX <= W - padR && mouseY >= padT && mouseY <= H - padB) {{
     ctx.save(); ctx.setLineDash([4,4]); ctx.strokeStyle = 'rgba(148,163,184,0.45)';
     ctx.beginPath(); ctx.moveTo(mouseX, padT); ctx.lineTo(mouseX, H - padB); ctx.stroke();
@@ -577,7 +779,7 @@ function draw() {{
     const bi = Math.max(i0, Math.min(i1 - 1, i0 + Math.floor(((mouseX - padL) / chartW) * cnt)));
     const cb = candles[bi];
     hud.innerHTML = `${{roleBadge}} <b>${{curSym}}</b> &nbsp; ${{cb[0]}} &nbsp; O:<b>${{fmtPx(cb[1])}}</b> H:<b>${{fmtPx(cb[2])}}</b> L:<b>${{fmtPx(cb[3])}}</b> C:<b class="${{cb[4]>=cb[1]?'g':'r'}}">${{fmtPx(cb[4])}}</b> &nbsp; HTF: <b>${{d.levels.dow}} | ${{d.levels.wave_phase}}</b>`;
-    let best = null, bd = 22;
+    let best = null, bd = 24;
     hitTrades.forEach(h => {{
       const md = Math.min(Math.hypot(mouseX - h.xe, mouseY - h.ye), Math.hypot(mouseX - h.xx, mouseY - h.yx));
       if (md < bd) {{ bd = md; best = h.t; }}
@@ -585,9 +787,9 @@ function draw() {{
     if (best) {{
       const wc = best.pnl > 0 ? 'g' : 'r';
       tip.style.display = 'block';
-      tip.style.left = Math.min(W - 255, mouseX + 14) + 'px';
-      tip.style.top = Math.max(12, mouseY - 120) + 'px';
-      tip.innerHTML = `${{roleBadge}}<br><b class="${{best.dir>0?'g':'r'}}">${{best.dir>0?'▲ LONG':'▼ SHORT'}}</b> · ${{best.trig}} (${{best.phase}})<br>目标形态: <b>${{best.src}}</b> · 动态R:R: <b>${{best.rr.toFixed(2)}}R</b><br>入场: <b>${{fmtPx(best.entry)}}</b> (${{best.et.slice(0,16)}})<br>止损: <b>${{fmtPx(best.sl)}}</b> &nbsp; 止盈: <b>${{fmtPx(best.tp2)}}</b><br>出场: <b>${{fmtPx(best.exit)}}</b> (${{best.reason}})<br>结果: <b class="${{wc}}">${{best.pnl>0?'+':'−'}} ${{best.r>=0?'+':''}}${{best.r.toFixed(2)}}R (${{best.pnl>=0?'+':''}}$${{best.pnl.toFixed(1)}})</b>`;
+      tip.style.left = Math.min(W - 260, mouseX + 14) + 'px';
+      tip.style.top = Math.max(12, mouseY - 125) + 'px';
+      tip.innerHTML = `<span class="tf-pill ${{pillCls(best.tf)}}">${{best.tf}} · ${{best.role || ''}}</span><br><b class="${{best.dir>0?'g':'r'}}">${{best.dir>0?'▲ LONG':'▼ SHORT'}}</b> · ${{best.trig}} (${{best.phase}})<br>目标形态: <b>${{best.src}}</b> · 动态R:R: <b>${{best.rr.toFixed(2)}}R</b><br>入场: <b>${{fmtPx(best.entry)}}</b> (${{best.et.slice(0,16)}})<br>止损: <b>${{fmtPx(best.sl)}}</b> &nbsp; 止盈: <b>${{fmtPx(best.tp2)}}</b><br>出场: <b>${{fmtPx(best.exit)}}</b> (${{best.reason}})<br>结果: <b class="${{wc}}">${{best.pnl>0?'+':'−'}} ${{best.r>=0?'+':''}}${{best.r.toFixed(2)}}R (${{best.pnl>=0?'+':''}}$${{best.pnl.toFixed(1)}})</b>`;
     }} else {{
       tip.style.display = 'none';
     }}

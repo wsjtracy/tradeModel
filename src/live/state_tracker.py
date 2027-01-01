@@ -578,13 +578,17 @@ def build_discord_embeds(
                 "footer": {"text": f"{ev['bar_time']} UTC"},
             })
 
-    # 4. FULL Active Signals Overview Board (ALWAYS shows ALL open + pending signals!)
+    # 4. FULL Active Signals Overview Board — grouped cleanly by dedicated TIMEFRAME ROW!
     if open_items or pending_items or send_test_msg:
         board_fields: List[Dict[str, Any]] = []
+        tf_order = ("4H+1D", "1H+4H", "15M+1H")
+        tf_icons = {"4H+1D": "🟦 4H+1D (A++狙击)", "1H+4H": "🟨 1H+4H (主力日内)", "15M+1H": "🟪 15M+1H (山寨短线)"}
 
-        if open_items:
-            open_lines: List[str] = []
+        for tf_k in tf_order:
+            tf_lines: List[str] = []
             for sym, tf, p in open_items:
+                if tf != tf_k:
+                    continue
                 d_ico = "▲" if int(p["dir"]) > 0 else "▼"
                 d_lbl = "LONG" if int(p["dir"]) > 0 else "SHORT"
                 cur_sl = float(p["cur_sl"])
@@ -597,36 +601,34 @@ def build_discord_embeds(
                 tp_tag = " ⚡TP已改" if p.get("tp_changed_this_bar") else ""
                 ur = float(p.get("unrealized_r", 0.0))
                 lp = float(p.get("last_price", p["entry_price"]))
-                open_lines.append(
-                    f"**{d_ico} {sym}** `[{tf}·{p.get('tier', '')}]` {d_lbl} | 浮盈 **`{ur:+.2f}R`** (MFE `{float(p.get('mfe_r', 0)):.2f}R`)\n"
-                    f"└ 入场 `{_fmt_px(p['entry_price'])}` · 现价 `{_fmt_px(lp)}` | SL `{_fmt_px(cur_sl)}`{sl_tag} | TP `{_fmt_px(p['tp2_price'])}`{tp_tag} | 持仓 `{p.get('bars_held', 0)}根`"
+                tf_lines.append(
+                    f"🔥 **{d_ico} {sym}** `{p.get('tier', '')}` {d_lbl} | 浮盈 **`{ur:+.2f}R`** (MFE `{float(p.get('mfe_r', 0)):.2f}R`)\n"
+                    f"└ 入场 `{_fmt_px(p['entry_price'])}` · 现 `{_fmt_px(lp)}` | SL `{_fmt_px(cur_sl)}`{sl_tag} | TP `{_fmt_px(p['tp2_price'])}`{tp_tag} | `{p.get('bars_held', 0)}根`"
                 )
-            board_fields.extend(_chunk_lines_to_fields(f"🔥 持仓中 ({len(open_items)})", open_lines))
-
-        if pending_items:
-            pend_lines: List[str] = []
             for sym, tf, p in pending_items:
+                if tf != tf_k:
+                    continue
                 d_ico = "▲" if int(p["dir"]) > 0 else "▼"
                 d_lbl = "LONG" if int(p["dir"]) > 0 else "SHORT"
                 lp = float(p.get("last_price", p["entry_price"]))
                 dist = float(p.get("distance_to_fill_pct", 0.0))
                 rem = int(p.get("expiry_remaining", 0))
-                pend_lines.append(
-                    f"**{d_ico} {sym}** `[{tf}·{p.get('tier', '')}]` {d_lbl} | **`{float(p.get('planned_rr', 2.0)):.2f}R`** `{p.get('target_source', '')}`\n"
-                    f"└ 限价 `{_fmt_px(p['entry_price'])}` (距现价 `{dist:+.2f}%` · 现 `{_fmt_px(lp)}`) | SL `{_fmt_px(p['stop_price'])}` | TP `{_fmt_px(p['tp2_price'])}` | 余 `{rem}根`"
+                tf_lines.append(
+                    f"⏳ **{d_ico} {sym}** `{p.get('tier', '')}` {d_lbl} | **`{float(p.get('planned_rr', 2.0)):.2f}R`** `{p.get('target_source', '')}`\n"
+                    f"└ 限价 `{_fmt_px(p['entry_price'])}` (距现 `{dist:+.2f}%`) | SL `{_fmt_px(p['stop_price'])}` | TP `{_fmt_px(p['tp2_price'])}` | 余 `{rem}根`"
                 )
-            board_fields.extend(_chunk_lines_to_fields(f"⏳ 挂单等待成交 ({len(pending_items)})", pend_lines))
+            if tf_lines:
+                board_fields.extend(_chunk_lines_to_fields(f"{tf_icons.get(tf_k, tf_k)} · {len(tf_lines)}单", tf_lines))
 
         if not board_fields:
             board_fields.append({"name": "当前状态", "value": "暂无活跃持仓或挂单，继续监控 13 个币种流动性池。", "inline": False})
 
-        desc = f"共 **`{len(open_items)}`** 个持仓 · **`{len(pending_items)}`** 个挂单 · 本轮新增变动 **`{len(events)}`** 项"
+        desc = f"共 **`{len(open_items)}`** 个持仓 · **`{len(pending_items)}`** 个挂单 · 本轮变动 **`{len(events)}`** 项"
         if pages_url:
             desc += f"\n📈 **[点击打开实时交互 TradingView 图表]({pages_url})**"
 
-        # Respect Discord's max 25 fields per embed
         embeds.append({
-            "title": "📊 当前全部活跃信号总览",
+            "title": "📊 当前全部活跃信号总览（按周期分行）",
             "description": desc,
             "color": COLOR_SL_TP if sltp_events else COLOR_BOARD,
             "fields": board_fields[:25],

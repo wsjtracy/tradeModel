@@ -127,11 +127,11 @@ def _fetch_symbol_bundle(sym: str, need_15m: bool) -> Dict[str, Any]:
     bundle: Dict[str, Any] = {"symbol": sym, "error": None}
     try:
         if need_15m:
-            bundle["15m"] = fetch_recent_klines(sym, interval="15m", limit=500)
-        bundle["1h"] = fetch_recent_klines(sym, interval="1h", limit=500)
-        bundle["4h"] = fetch_recent_klines(sym, interval="4h", limit=350)
-        bundle["1d"] = fetch_recent_klines(sym, interval="1d", limit=250)
-        bundle["funding"] = fetch_recent_funding(sym, limit=80)
+            bundle["15m"] = fetch_recent_klines(sym, interval="15m", limit=1000)
+        bundle["1h"] = fetch_recent_klines(sym, interval="1h", limit=1000)
+        bundle["4h"] = fetch_recent_klines(sym, interval="4h", limit=500)
+        bundle["1d"] = fetch_recent_klines(sym, interval="1d", limit=260)
+        bundle["funding"] = fetch_recent_funding(sym, limit=120)
         bundle["premium"] = fetch_premium_index(sym)
     except Exception as exc:
         bundle["error"] = str(exc)
