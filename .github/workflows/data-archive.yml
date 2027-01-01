@@ -1,0 +1,62 @@
+name: Daily Market Data Archive
+
+on:
+  schedule:
+    # Daily at 00:15 UTC — keeps rolling historical klines fresh in GitHub Release (zero .git bloat!)
+    - cron: "15 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-archive
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download previous release snapshot (if exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p data
+          if gh release download data-latest -p "market_data_13coins.tar.gz" -D /tmp --clobber 2>/dev/null; then
+            tar -xzf /tmp/market_data_13coins.tar.gz -C .
+            echo "Restored previous data snapshot."
+          else
+            echo "No previous snapshot found; starting fresh."
+          fi
+
+      - name: Incrementally update 13-coin kline snapshots
+        env:
+          BINANCE_DATA_SOURCE: vision
+        run: python scripts/update_data_snapshot.py
+
+      - name: Pack & upload snapshot to GitHub Release (data-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -czf /tmp/market_data_13coins.tar.gz data/*.pkl
+          ls -lh /tmp/market_data_13coins.tar.gz
+          if gh release view data-latest >/dev/null 2>&1; then
+            gh release upload data-latest /tmp/market_data_13coins.tar.gz --clobber
+          else
+            gh release create data-latest /tmp/market_data_13coins.tar.gz \
+              --title "Rolling Market Data Snapshot (13 Coins)" \
+              --notes "Auto-updated daily via GitHub Actions from geo-free data-api.binance.vision."
+          fi

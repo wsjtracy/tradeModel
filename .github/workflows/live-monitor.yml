@@ -1,0 +1,92 @@
+name: Live Monitor & TradingView Pages
+
+on:
+  schedule:
+    # Every 15 minutes (24/7 free & unlimited on public repo!)
+    # - Altcoins (15M+1H) & all open/pending positions: checked EVERY 15 minutes
+    # - Majors & Altcoins (1H+4H, 4H+1D) new signals: checked HOURLY (minute < 15 UTC)
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      send_test_msg:
+        description: "Send a Discord online test message"
+        required: false
+        default: false
+        type: boolean
+      force_majors:
+        description: "Force scanning 1H+4H and 4H+1D new signals now"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: live-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run monitor, update state & rebuild TradingView HTML
+        env:
+          BINANCE_DATA_SOURCE: vision
+          SIGNAL_WEBHOOK_URL: ${{ secrets.SIGNAL_WEBHOOK_URL }}
+        run: |
+          EXTRA_FLAGS=""
+          if [ "${{ github.event.inputs.send_test_msg }}" = "true" ]; then
+            EXTRA_FLAGS="$EXTRA_FLAGS --send-test-msg"
+          fi
+          if [ "${{ github.event.inputs.force_majors }}" = "true" ]; then
+            EXTRA_FLAGS="$EXTRA_FLAGS --force-majors"
+          fi
+          python scripts/run_actions_monitor.py \
+            --state state/live_state.json \
+            --site-dir site \
+            --equity 10000 \
+            --risk 0.005 \
+            --leverage 50 \
+            --pages-url "https://wsjtracy.github.io/tradeModel/" \
+            $EXTRA_FLAGS
+
+      - name: Commit state file if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet state/live_state.json 2>/dev/null || [ -n "$(git status --porcelain state/live_state.json)" ]; then
+            git add state/live_state.json
+            git commit -m "chore(state): update live tracker [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main
+          else
+            echo "No state change to commit."
+          fi
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

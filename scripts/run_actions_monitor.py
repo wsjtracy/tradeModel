@@ -1,0 +1,330 @@
+"""GitHub Actions 24/7 monitor: stateful alerts + every-run TradingView HTML Pages build.
+
+Cadence (runs every 15 minutes on `ubuntu-latest` with `BINANCE_DATA_SOURCE=vision`):
+  - Every 15m run:
+      * Advances ALL pending limit orders & active positions across all 13 coins
+        (emits ORDER_FILLED, SL_TP_UPDATED, POSITION_CLOSED, ORDER_CANCELLED, ORDER_EXPIRED).
+      * Scans 9 Altcoins on `15M+1H` for NEW signals.
+      * Rebuilds interactive multi-timeframe TradingView chart (`site/index.html`) with live data.
+  - Hourly (UTC minute < 15, or `--force-majors`):
+      * Also scans 4 Majors (`1H+4H`, `4H+1D`) and 9 Altcoins (`1H+4H`, `4H+1D`) for NEW signals.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import sys
+import warnings
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List
+
+import numpy as np
+import pandas as pd
+import yaml
+
+warnings.filterwarnings("ignore", category=RuntimeWarning)
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from src.backtest.engine import run_backtest
+from src.data.live_feed import fetch_recent_funding, fetch_recent_klines
+from src.live.monitor import _send_webhook, get_symbol_profiles
+from src.live.state_tracker import advance_symbol_tf_state, format_discord_event
+from src.research.tv_chart import build_interactive_tv_html
+from src.strategy.intraday_engine import build_intraday_features, generate_intraday_signals
+
+CFG_PATH = ROOT / "config" / "default.yaml"
+
+
+def _fetch_bundle(sym: str, need_15m: bool) -> Dict[str, Any]:
+    kmap: Dict[str, pd.DataFrame] = {}
+    fund = pd.DataFrame(columns=["funding_time", "funding_rate"])
+    err = None
+    try:
+        if need_15m:
+            kmap["15m"] = fetch_recent_klines(sym, interval="15m", limit=1000)
+        kmap["1h"] = fetch_recent_klines(sym, interval="1h", limit=1000)
+        kmap["4h"] = fetch_recent_klines(sym, interval="4h", limit=500)
+        kmap["1d"] = fetch_recent_klines(sym, interval="1d", limit=260)
+        fund = fetch_recent_funding(sym, limit=120)
+    except Exception as exc:
+        err = str(exc)
+    return {"symbol": sym, "kmap": kmap, "funding": fund, "error": err}
+
+
+def _tier_for(ltf: str):
+    def _fn(sr: pd.Series, fr: pd.Series, d: int) -> str:
+        if ltf == "4h":
+            return "A++"
+        if ltf == "15m":
+            return "B-15M"
+        is_aplus = (str(sr["wave_phase"]) == "W3_IMPULSE") or bool(fr["bull_session_sweep"] if d > 0 else fr["bear_session_sweep"])
+        return "A+" if is_aplus else "A"
+    return _fn
+
+
+def _send_batched_discord(messages: List[str], pages_url: str = "") -> int:
+    """Send Discord messages respecting 2000-char limit per webhook call."""
+    if not messages:
+        return 0
+    sent = 0
+    chunks: List[str] = []
+    buf = ""
+    for m in messages:
+        candidate = (buf + "\n\n" + m) if buf else m
+        if len(candidate) > 1850:
+            if buf:
+                chunks.append(buf)
+            buf = m[:1850]
+        else:
+            buf = candidate
+    if buf:
+        chunks.append(buf)
+
+    for ch in chunks:
+        if _send_webhook(ch):
+            sent += 1
+    return sent
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Stateful 24/7 Binance monitor + TradingView Pages generator")
+    parser.add_argument("--state", type=Path, default=ROOT / "state" / "live_state.json")
+    parser.add_argument("--site-dir", type=Path, default=ROOT / "site")
+    parser.add_argument("--equity", type=float, default=10_000.0)
+    parser.add_argument("--risk", type=float, default=0.005)
+    parser.add_argument("--leverage", type=int, default=50)
+    parser.add_argument("--force-majors", action="store_true", help="Force scanning 1H+4H and 4H+1D new signals")
+    parser.add_argument("--no-discord", action="store_true", help="Skip sending Discord webhooks")
+    parser.add_argument("--send-test-msg", action="store_true", help="Send a heartbeat test alert to Discord")
+    parser.add_argument("--pages-url", type=str, default="", help="Published GitHub Pages URL for links")
+    args = parser.parse_args()
+
+    now_utc = datetime.now(timezone.utc)
+    is_hourly = args.force_majors or (now_utc.minute < 15)
+    cfg = yaml.safe_load(CFG_PATH.read_text(encoding="utf-8"))
+    symbols = cfg["symbols"]["primary"] + cfg["symbols"]["cross_asset"]
+    sym_meta = {s: get_symbol_profiles(cfg, s) for s in symbols}
+
+    if args.state.exists():
+        raw_state = json.loads(args.state.read_text(encoding="utf-8"))
+    else:
+        raw_state = {"entries": {}, "meta": {}}
+    entries: Dict[str, Any] = dict(raw_state.get("entries", {}))
+
+    print(f"[{now_utc.strftime('%Y-%m-%d %H:%M UTC')}] Fetching live candles for {len(symbols)} coins | is_hourly={is_hourly}")
+    bundles: Dict[str, Dict[str, Any]] = {}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futs = {
+            pool.submit(_fetch_bundle, s, any(p["ltf"] == "15m" for p in sym_meta[s][1])): s
+            for s in symbols
+        }
+        for fut in as_completed(futs):
+            b = fut.result()
+            bundles[b["symbol"]] = b
+
+    all_events: List[Dict[str, Any]] = []
+    html_payload: Dict[str, Any] = {"symbols": {}, "updated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC")}
+    active_summary: List[Dict[str, Any]] = []
+
+    for sym in symbols:
+        is_major, profiles = sym_meta[sym]
+        b = bundles[sym]
+        if b.get("error"):
+            print(f"  [warn] {sym}: {b['error']}")
+            continue
+
+        kmap = b["kmap"]
+        fund = b["funding"]
+        html_payload["symbols"][sym] = {"is_major": is_major, "timeframes": {}}
+
+        for prof in profiles:
+            tf_label = prof["label"]
+            ltf = prof["ltf"]
+            htf = prof["htf"]
+            role = prof["role"]
+            if ltf not in kmap or htf not in kmap or kmap[ltf].empty or kmap[htf].empty:
+                continue
+
+            c = copy.deepcopy(cfg)
+            c["strategy"]["ltf"] = ltf
+            c["strategy"]["htf"] = htf
+
+            feat = build_intraday_features(kmap[ltf], kmap[htf], c["strategy"], df_funding=fund)
+            sigs = generate_intraday_signals(feat, c["strategy"], c["risk"])
+
+            # Cadence: altcoins 15m scanned every 15m; 1h/4h scanned hourly (or forced).
+            # Open positions & pending orders are ALWAYS advanced on every run!
+            scan_new = (ltf == "15m" and not is_major) or is_hourly
+            state_key = f"{sym}:{tf_label}"
+            updated_entry, evs = advance_symbol_tf_state(
+                state_entry=entries.get(state_key),
+                feat_df=feat,
+                sigs_df=sigs,
+                cfg=c,
+                symbol=sym,
+                tf_label=tf_label,
+                role=role,
+                tier_fn=_tier_for(ltf),
+                equity=args.equity,
+                risk_pct=args.risk,
+                leverage=args.leverage,
+                scan_new_signals=scan_new,
+            )
+            entries[state_key] = updated_entry
+            all_events.extend(evs)
+
+            if updated_entry.get("position"):
+                p = updated_entry["position"]
+                active_summary.append({"symbol": sym, "tf": tf_label, "status": "OPEN", "dir": "LONG" if p["dir"] > 0 else "SHORT", "entry": p["entry_price"], "sl": p["cur_sl"], "tp": p["tp2_price"], "mfe_r": p["mfe_r"]})
+            elif updated_entry.get("pending"):
+                p = updated_entry["pending"]
+                active_summary.append({"symbol": sym, "tf": tf_label, "status": "PENDING", "dir": "LONG" if p["dir"] > 0 else "SHORT", "entry": p["entry_price"], "sl": p["stop_price"], "tp": p["tp2_price"], "rr": p["planned_rr"]})
+
+            # Build interactive TradingView chart payload from the SAME already-fetched data
+            res = run_backtest(sym, feat, sigs, fund, c, initial_equity=10_000.0)
+            sub_feat = feat.iloc[-720:].reset_index(drop=True)
+            dt_to_idx = {ts: i for i, ts in enumerate(sub_feat["datetime"])}
+            t_min = sub_feat["datetime"].iloc[0]
+
+            def _fidx(ts_val: pd.Timestamp) -> int:
+                if ts_val in dt_to_idx:
+                    return dt_to_idx[ts_val]
+                return int(np.clip(sub_feat["datetime"].searchsorted(ts_val, side="left"), 0, len(sub_feat) - 1))
+
+            decimals = 6 if float(sub_feat["close"].iloc[-1]) < 1 else 4
+            candles = [
+                [
+                    str(r.datetime)[:16],
+                    round(float(r.open), decimals),
+                    round(float(r.high), decimals),
+                    round(float(r.low), decimals),
+                    round(float(r.close), decimals),
+                    round(float(r.volume), 2),
+                ]
+                for r in sub_feat.itertuples()
+            ]
+            trades_json = []
+            for t in res.trades:
+                if t.exit_time < t_min:
+                    continue
+                tp2 = t.tp2_price if not np.isnan(t.tp2_price) else (t.entry_price + t.direction * 2.0 * abs(t.entry_price - t.stop_price))
+                trades_json.append({
+                    "dir": int(t.direction),
+                    "ei": _fidx(t.entry_time),
+                    "xi": _fidx(t.exit_time),
+                    "et": str(t.entry_time)[:16],
+                    "xt": str(t.exit_time)[:16],
+                    "entry": round(float(t.entry_price), decimals),
+                    "exit": round(float(t.exit_price), decimals),
+                    "sl": round(float(t.stop_price), decimals),
+                    "tp1": round(float(t.tp1_price), decimals) if not np.isnan(t.tp1_price) else None,
+                    "tp2": round(float(tp2), decimals),
+                    "rr": round(float(t.planned_rr), 2),
+                    "src": str(t.target_source),
+                    "trig": str(t.trigger_type),
+                    "phase": str(t.wave_phase),
+                    "reason": str(t.exit_reason),
+                    "r": round(float(t.r_multiple), 3),
+                    "pnl": round(float(t.net_pnl), 2),
+                })
+
+            last_f = feat.iloc[-1]
+            dow_s = "BULL" if last_f["htf_dow_trend"] > 0 else ("BEAR" if last_f["htf_dow_trend"] < 0 else "RNG")
+            levels = {
+                "pdh": None if pd.isna(last_f["pdh"]) else float(last_f["pdh"]),
+                "pdl": None if pd.isna(last_f["pdl"]) else float(last_f["pdl"]),
+                "asia_hi": None if pd.isna(last_f["asia_hi"]) else float(last_f["asia_hi"]),
+                "asia_lo": None if pd.isna(last_f["asia_lo"]) else float(last_f["asia_lo"]),
+                "dow": dow_s,
+                "wave_phase": str(last_f["htf_wave_phase"]),
+            }
+
+            pending_overlay = []
+            if updated_entry.get("position"):
+                p = updated_entry["position"]
+                pending_overlay.append({
+                    "dir": int(p["dir"]),
+                    "entry": round(float(p["entry_price"]), decimals),
+                    "sl": round(float(p["cur_sl"]), decimals),
+                    "tp2": round(float(p["tp2_price"]), decimals),
+                    "rr": round(float(p["planned_rr"]), 2),
+                    "src": f"OPEN:{p['target_source']}",
+                })
+            elif updated_entry.get("pending"):
+                p = updated_entry["pending"]
+                pending_overlay.append({
+                    "dir": int(p["dir"]),
+                    "entry": round(float(p["entry_price"]), decimals),
+                    "sl": round(float(p["stop_price"]), decimals),
+                    "tp2": round(float(p["tp2_price"]), decimals),
+                    "rr": round(float(p["planned_rr"]), 2),
+                    "src": p["target_source"],
+                })
+
+            html_payload["symbols"][sym]["timeframes"][tf_label] = {
+                "desc": role,
+                "candles": candles,
+                "trades": trades_json,
+                "pending": pending_overlay,
+                "levels": levels,
+            }
+
+    # Save compact state JSON
+    args.state.parent.mkdir(parents=True, exist_ok=True)
+    new_state = {
+        "entries": entries,
+        "meta": {
+            "updated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
+            "is_hourly": is_hourly,
+            "active_count": len(active_summary),
+        },
+    }
+    args.state.write_text(json.dumps(new_state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # Build GitHub Pages site/
+    args.site_dir.mkdir(parents=True, exist_ok=True)
+    html_path = args.site_dir / "index.html"
+    build_interactive_tv_html(html_payload, html_path)
+    (args.site_dir / "status.json").write_text(
+        json.dumps(
+            {
+                "updated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
+                "events_emitted": len(all_events),
+                "active_positions": active_summary,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    print(f"Processed {len(entries)} (symbol, tf) pairs | events={len(all_events)} | active={len(active_summary)}")
+    print(f"Built live TradingView HTML: {html_path} ({html_path.stat().st_size / 1024:.0f} KB)")
+
+    # Send Discord notifications
+    if not args.no_discord:
+        msgs = [format_discord_event(ev, pages_url=args.pages_url) for ev in all_events]
+        if args.send_test_msg:
+            msgs.insert(
+                0,
+                f"✅ **tradeModel 24/7 云端监控上线成功** ({now_utc.strftime('%Y-%m-%d %H:%M UTC')})\n"
+                f"• 数据源: `data-api.binance.vision` (全13币，无地区限制)\n"
+                f"• 推送节奏: 山寨币 `15m` / 主流币 `1h`（含挂单、成交、动态改SL/TP、出场）\n"
+                f"• 当前活跃挂单/持仓: `{len(active_summary)}`"
+                + (f"\n• 实时 TradingView 图表: {args.pages_url}" if args.pages_url else ""),
+            )
+        sent = _send_batched_discord(msgs, pages_url=args.pages_url)
+        print(f"Discord webhook batches sent: {sent} (from {len(msgs)} messages)")
+    else:
+        for ev in all_events:
+            print("  [dry-run event]", ev["event"], ev["symbol"], ev["tf"], ev["direction"])
+
+
+if __name__ == "__main__":
+    main()
