@@ -71,7 +71,7 @@
       "position": null
     },
     "ADAUSDT:15M+1H": {
-      "last_processed_open_time": 1798819200000,
+      "last_processed_open_time": 1798820100000,
       "pending": null,
       "position": null
     },
@@ -110,7 +110,7 @@
       "position": null
     },
     "NEARUSDT:15M+1H": {
-      "last_processed_open_time": 1798819200000,
+      "last_processed_open_time": 1798820100000,
       "pending": null,
       "position": null
     },
@@ -125,7 +125,7 @@
       "position": null
     },
     "INJUSDT:15M+1H": {
-      "last_processed_open_time": 1798819200000,
+      "last_processed_open_time": 1798820100000,
       "pending": null,
       "position": null
     },
@@ -140,7 +140,7 @@
       "position": null
     },
     "SUIUSDT:15M+1H": {
-      "last_processed_open_time": 1798819200000,
+      "last_processed_open_time": 1798820100000,
       "pending": null,
       "position": null
     },
@@ -155,8 +155,20 @@
       "position": null
     },
     "WLDUSDT:15M+1H": {
-      "last_processed_open_time": 1798819200000,
-      "pending": null,
+      "last_processed_open_time": 1798820100000,
+      "pending": {
+        "dir": 1,
+        "tier": "B-15M",
+        "entry_price": 0.232175,
+        "stop_price": 0.231014125,
+        "tp2_price": 0.235,
+        "planned_rr": 2.43,
+        "target_source": "RNG:SWING_6H",
+        "wave_phase": "W2_RETRACE",
+        "placed_open_time": 1798820100000,
+        "placed_time": "2027-01-01 16:15",
+        "age_bars": 0
+      },
       "position": null
     },
     "WLDUSDT:1H+4H": {
@@ -170,7 +182,7 @@
       "position": null
     },
     "KAITOUSDT:15M+1H": {
-      "last_processed_open_time": 1798819200000,
+      "last_processed_open_time": 1798820100000,
       "pending": null,
       "position": null
     },
@@ -197,7 +209,7 @@
       "position": null
     },
     "DOGEUSDT:15M+1H": {
-      "last_processed_open_time": 1798819200000,
+      "last_processed_open_time": 1798820100000,
       "pending": null,
       "position": null
     },
@@ -213,8 +225,8 @@
     }
   },
   "meta": {
-    "updated_at_utc": "2027-01-01 16:28 UTC",
+    "updated_at_utc": "2027-01-01 16:29 UTC",
     "is_hourly": true,
-    "active_count": 3
+    "active_count": 4
   }
 }
