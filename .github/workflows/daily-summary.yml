@@ -1,0 +1,55 @@
+name: Daily Trading Summary
+
+on:
+  schedule:
+    # Daily at 00:05 Beijing Time (16:05 UTC) summarizing the just-finished 24h day.
+    - cron: "5 16 * * *"
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Target UTC+8 date (auto, yesterday, today, or YYYY-MM-DD)"
+        required: false
+        default: "auto"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-summary
+  cancel-in-progress: false
+
+jobs:
+  daily-summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run daily trading summary & push to Discord
+        env:
+          BINANCE_DATA_SOURCE: vision
+          SIGNAL_WEBHOOK_URL: ${{ secrets.SIGNAL_WEBHOOK_URL }}
+        run: |
+          TARGET_DATE="${{ github.event.inputs.date }}"
+          if [ -z "$TARGET_DATE" ]; then
+            TARGET_DATE="auto"
+          fi
+          python scripts/run_daily_summary.py \
+            --date "$TARGET_DATE" \
+            --state state/live_state.json \
+            --equity 10000 \
+            --risk 0.005 \
+            --leverage 50 \
+            --pages-url "https://wsjtracy.github.io/tradeModel/" \
+            --step-summary "$GITHUB_STEP_SUMMARY"
