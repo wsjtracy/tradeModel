@@ -1,7 +1,7 @@
 {
   "entries": {
     "BTCUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -11,7 +11,7 @@
       "position": null
     },
     "ETHUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -21,7 +21,7 @@
       "position": null
     },
     "SOLUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -31,7 +31,7 @@
       "position": null
     },
     "BNBUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -41,12 +41,12 @@
       "position": null
     },
     "ZECUSDT:15M+1H": {
-      "last_processed_open_time": 1798819200000,
+      "last_processed_open_time": 1798824600000,
       "pending": null,
       "position": null
     },
     "ZECUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -56,12 +56,12 @@
       "position": null
     },
     "HYPEUSDT:15M+1H": {
-      "last_processed_open_time": 1798819200000,
+      "last_processed_open_time": 1798824600000,
       "pending": null,
       "position": null
     },
     "HYPEUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -71,26 +71,43 @@
       "position": null
     },
     "ADAUSDT:15M+1H": {
-      "last_processed_open_time": 1798820100000,
+      "last_processed_open_time": 1798824600000,
       "pending": null,
       "position": null
     },
     "ADAUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
-      "pending": {
+      "last_processed_open_time": 1798819200000,
+      "pending": null,
+      "position": {
         "dir": -1,
         "tier": "A",
-        "entry_price": 0.12955,
-        "stop_price": 0.13083523626456817,
-        "tp2_price": 0.1274,
-        "planned_rr": 1.67,
         "target_source": "RNG:HTF_EQ",
         "wave_phase": "W2_RETRACE",
-        "placed_open_time": 1798815600000,
-        "placed_time": "2027-01-01 15:00",
-        "age_bars": 0
-      },
-      "position": null
+        "planned_rr": 1.67,
+        "entry_price": 0.12955,
+        "init_sl": 0.13083523626456817,
+        "cur_sl": 0.13083523626456817,
+        "last_old_sl": 0.13083523626456817,
+        "sl_move_count": 0,
+        "sl_changed_this_bar": false,
+        "init_tp": 0.1274,
+        "cur_tp": 0.1274,
+        "tp2_price": 0.1274,
+        "tp_changed_this_bar": false,
+        "risk_dist": 0.001285236264568168,
+        "qty": 35341.027300163514,
+        "notional": 4578.4300867361835,
+        "isolated_margin": 91.56860173472367,
+        "risk_usd": 50.0,
+        "entry_time": "2027-01-01 16:00",
+        "entry_open_time": 1798819200000,
+        "bars_held": 0,
+        "mfe_r": 0.0,
+        "best_px": 0.12955,
+        "last_price": 0.1291,
+        "unrealized_r": 0.35,
+        "trail_active": false
+      }
     },
     "ADAUSDT:4H+1D": {
       "last_processed_open_time": 1798804800000,
@@ -105,17 +122,20 @@
         "wave_phase": "W2_RETRACE",
         "placed_open_time": 1798804800000,
         "placed_time": "2027-01-01 12:00",
-        "age_bars": 0
+        "age_bars": 0,
+        "last_price": 0.1292,
+        "distance_to_fill_pct": -0.39,
+        "expiry_remaining": 4
       },
       "position": null
     },
     "NEARUSDT:15M+1H": {
-      "last_processed_open_time": 1798820100000,
+      "last_processed_open_time": 1798824600000,
       "pending": null,
       "position": null
     },
     "NEARUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -125,12 +145,12 @@
       "position": null
     },
     "INJUSDT:15M+1H": {
-      "last_processed_open_time": 1798820100000,
+      "last_processed_open_time": 1798824600000,
       "pending": null,
       "position": null
     },
     "INJUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -140,12 +160,12 @@
       "position": null
     },
     "SUIUSDT:15M+1H": {
-      "last_processed_open_time": 1798820100000,
+      "last_processed_open_time": 1798824600000,
       "pending": null,
       "position": null
     },
     "SUIUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -155,24 +175,12 @@
       "position": null
     },
     "WLDUSDT:15M+1H": {
-      "last_processed_open_time": 1798820100000,
-      "pending": {
-        "dir": 1,
-        "tier": "B-15M",
-        "entry_price": 0.232175,
-        "stop_price": 0.231014125,
-        "tp2_price": 0.235,
-        "planned_rr": 2.43,
-        "target_source": "RNG:SWING_6H",
-        "wave_phase": "W2_RETRACE",
-        "placed_open_time": 1798820100000,
-        "placed_time": "2027-01-01 16:15",
-        "age_bars": 0
-      },
+      "last_processed_open_time": 1798824600000,
+      "pending": null,
       "position": null
     },
     "WLDUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -182,12 +190,12 @@
       "position": null
     },
     "KAITOUSDT:15M+1H": {
-      "last_processed_open_time": 1798820100000,
+      "last_processed_open_time": 1798824600000,
       "pending": null,
       "position": null
     },
     "KAITOUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -204,17 +212,20 @@
         "wave_phase": "W2_RETRACE",
         "placed_open_time": 1798804800000,
         "placed_time": "2027-01-01 12:00",
-        "age_bars": 0
+        "age_bars": 0,
+        "last_price": 0.1085,
+        "distance_to_fill_pct": -0.85,
+        "expiry_remaining": 4
       },
       "position": null
     },
     "DOGEUSDT:15M+1H": {
-      "last_processed_open_time": 1798820100000,
+      "last_processed_open_time": 1798824600000,
       "pending": null,
       "position": null
     },
     "DOGEUSDT:1H+4H": {
-      "last_processed_open_time": 1798815600000,
+      "last_processed_open_time": 1798819200000,
       "pending": null,
       "position": null
     },
@@ -225,8 +236,8 @@
     }
   },
   "meta": {
-    "updated_at_utc": "2027-01-01 16:29 UTC",
+    "updated_at_utc": "2027-01-01 17:53 UTC",
     "is_hourly": true,
-    "active_count": 4
+    "active_count": 3
   }
 }
