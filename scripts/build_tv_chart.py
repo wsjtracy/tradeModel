@@ -143,17 +143,25 @@ def build_all_tv_charts(use_live: bool = True, max_history_bars: int = 1000) -> 
                 if t.exit_time < t_min:
                     continue
                 tp2 = t.tp2_price if not np.isnan(t.tp2_price) else (t.entry_price + t.direction * 2.0 * abs(t.entry_price - t.stop_price))
+                d_val = int(t.direction)
+                ep_v = float(t.entry_price)
+                ex_v = float(t.exit_price)
+                sl_v = float(t.stop_price)
+                tp2_v = float(tp2)
                 trades_json.append({
-                    "dir": int(t.direction),
+                    "dir": d_val,
                     "ei": _fidx(t.entry_time),
                     "xi": _fidx(t.exit_time),
                     "et": str(t.entry_time)[:16],
                     "xt": str(t.exit_time)[:16],
-                    "entry": round(float(t.entry_price), decimals),
-                    "exit": round(float(t.exit_price), decimals),
-                    "sl": round(float(t.stop_price), decimals),
+                    "entry": round(ep_v, decimals),
+                    "exit": round(ex_v, decimals),
+                    "sl": round(sl_v, decimals),
                     "tp1": round(float(t.tp1_price), decimals) if not np.isnan(t.tp1_price) else None,
-                    "tp2": round(float(tp2), decimals),
+                    "tp2": round(tp2_v, decimals),
+                    "pct": round(((ex_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
+                    "sl_pct": round(((sl_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
+                    "tp_pct": round(((tp2_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
                     "rr": round(float(t.planned_rr), 2),
                     "src": str(t.target_source),
                     "trig": str(t.trigger_type),
@@ -178,16 +186,21 @@ def build_all_tv_charts(use_live: bool = True, max_history_bars: int = 1000) -> 
             pending_list: List[Dict[str, Any]] = []
             for idx in sigs.iloc[-recent_n:].index[sigs.iloc[-recent_n:]["signal_dir"] != 0]:
                 sr = sigs.loc[idx]
-                tp2_v = float(sr["tp2_price"]) if pd.notna(sr["tp2_price"]) else (float(sr["entry_price"]) + int(sr["signal_dir"]) * 2.0 * abs(float(sr["entry_price"]) - float(sr["stop_price"])))
+                sd = int(sr["signal_dir"])
+                ep_v = float(sr["entry_price"])
+                sl_v = float(sr["stop_price"])
+                tp2_v = float(sr["tp2_price"]) if pd.notna(sr["tp2_price"]) else (ep_v + sd * 2.0 * abs(ep_v - sl_v))
                 rr_v = float(sr["planned_rr"]) if pd.notna(sr["planned_rr"]) else 2.0
                 pending_list.append({
-                    "dir": int(sr["signal_dir"]),
-                    "entry": round(float(sr["entry_price"]), decimals),
-                    "entry_price": round(float(sr["entry_price"]), decimals),
-                    "sl": round(float(sr["stop_price"]), decimals),
-                    "stop_price": round(float(sr["stop_price"]), decimals),
+                    "dir": sd,
+                    "entry": round(ep_v, decimals),
+                    "entry_price": round(ep_v, decimals),
+                    "sl": round(sl_v, decimals),
+                    "stop_price": round(sl_v, decimals),
                     "tp2": round(tp2_v, decimals),
                     "tp2_price": round(tp2_v, decimals),
+                    "sl_pct": round(((sl_v - ep_v) * sd / max(abs(ep_v), 1e-12)) * 100.0, 2),
+                    "tp_pct": round(((tp2_v - ep_v) * sd / max(abs(ep_v), 1e-12)) * 100.0, 2),
                     "rr": round(rr_v, 2),
                     "planned_rr": round(rr_v, 2),
                     "src": str(sr["target_source"]),

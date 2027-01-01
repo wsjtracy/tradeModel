@@ -214,17 +214,25 @@ def main() -> None:
                 if t.exit_time < t_min:
                     continue
                 tp2 = t.tp2_price if not np.isnan(t.tp2_price) else (t.entry_price + t.direction * 2.0 * abs(t.entry_price - t.stop_price))
+                d_val = int(t.direction)
+                ep_v = float(t.entry_price)
+                ex_v = float(t.exit_price)
+                sl_v = float(t.stop_price)
+                tp2_v = float(tp2)
                 trades_json.append({
-                    "dir": int(t.direction),
+                    "dir": d_val,
                     "ei": _fidx(t.entry_time),
                     "xi": _fidx(t.exit_time),
                     "et": str(t.entry_time)[:16],
                     "xt": str(t.exit_time)[:16],
-                    "entry": round(float(t.entry_price), decimals),
-                    "exit": round(float(t.exit_price), decimals),
-                    "sl": round(float(t.stop_price), decimals),
+                    "entry": round(ep_v, decimals),
+                    "exit": round(ex_v, decimals),
+                    "sl": round(sl_v, decimals),
                     "tp1": round(float(t.tp1_price), decimals) if not np.isnan(t.tp1_price) else None,
-                    "tp2": round(float(tp2), decimals),
+                    "tp2": round(tp2_v, decimals),
+                    "pct": round(((ex_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
+                    "sl_pct": round(((sl_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
+                    "tp_pct": round(((tp2_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
                     "rr": round(float(t.planned_rr), 2),
                     "src": str(t.target_source),
                     "trig": str(t.trigger_type),
@@ -248,21 +256,33 @@ def main() -> None:
             pending_overlay = []
             if updated_entry.get("position"):
                 p = updated_entry["position"]
+                d_val = int(p["dir"])
+                ep_v = float(p["entry_price"])
+                sl_v = float(p["cur_sl"])
+                tp2_v = float(p["tp2_price"])
                 pending_overlay.append({
-                    "dir": int(p["dir"]),
-                    "entry": round(float(p["entry_price"]), decimals),
-                    "sl": round(float(p["cur_sl"]), decimals),
-                    "tp2": round(float(p["tp2_price"]), decimals),
+                    "dir": d_val,
+                    "entry": round(ep_v, decimals),
+                    "sl": round(sl_v, decimals),
+                    "tp2": round(tp2_v, decimals),
+                    "sl_pct": round(((sl_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
+                    "tp_pct": round(((tp2_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
                     "rr": round(float(p["planned_rr"]), 2),
                     "src": f"OPEN:{p['target_source']}",
                 })
             elif updated_entry.get("pending"):
                 p = updated_entry["pending"]
+                d_val = int(p["dir"])
+                ep_v = float(p["entry_price"])
+                sl_v = float(p["stop_price"])
+                tp2_v = float(p["tp2_price"])
                 pending_overlay.append({
-                    "dir": int(p["dir"]),
-                    "entry": round(float(p["entry_price"]), decimals),
-                    "sl": round(float(p["stop_price"]), decimals),
-                    "tp2": round(float(p["tp2_price"]), decimals),
+                    "dir": d_val,
+                    "entry": round(ep_v, decimals),
+                    "sl": round(sl_v, decimals),
+                    "tp2": round(tp2_v, decimals),
+                    "sl_pct": round(((sl_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
+                    "tp_pct": round(((tp2_v - ep_v) * d_val / max(abs(ep_v), 1e-12)) * 100.0, 2),
                     "rr": round(float(p["planned_rr"]), 2),
                     "src": p["target_source"],
                 })

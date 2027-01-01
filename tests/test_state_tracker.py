@@ -191,12 +191,18 @@ def test_discord_embeds_highlight_sltp_and_show_all_active() -> None:
     assert embeds[0]["color"] == COLOR_SL_TP
     assert "SL/TP" in embeds[0]["title"]
     assert "49,500.00" in embeds[0]["fields"][0]["value"]
+    assert "-1.00%" in embeds[0]["fields"][0]["value"]
     assert "50,200.00" in embeds[0]["fields"][0]["value"]
-    # Overview board lists BOTH open & pending
+    assert "+0.40%" in embeds[0]["fields"][0]["value"]
+    assert "+4.00%" in embeds[0]["fields"][2]["value"]
+    # Overview board lists BOTH open & pending with SL/TP % distances
     board = embeds[1]
     assert "全部活跃信号总览" in board["title"]
     full_board_text = " ".join(f["value"] for f in board["fields"])
     assert "BTCUSDT" in full_board_text and "ADAUSDT" in full_board_text
+    assert "+2.00%" in full_board_text  # BTC floating price %
+    assert "+0.40%" in full_board_text and "+4.00%" in full_board_text  # BTC SL/TP %
+    assert "-1.11%" in full_board_text and "+3.33%" in full_board_text  # ADA short SL/TP %
     assert "本轮SL已改" in full_board_text
     for em in embeds:
         assert len(em["title"]) <= 256
@@ -207,3 +213,64 @@ def test_discord_embeds_highlight_sltp_and_show_all_active() -> None:
     embeds_quiet = build_discord_embeds([], entries, "2027-01-01 18:15 UTC")
     assert len(embeds_quiet) == 1
     assert "全部活跃信号总览" in embeds_quiet[0]["title"]
+
+    # Case 3: NEW_SIGNAL, ORDER_FILLED, POSITION_CLOSED all include % distances
+    lifecycle_evs = [
+        {
+            "event": "NEW_SIGNAL",
+            "symbol": "ETHUSDT",
+            "tf": "1H+4H",
+            "role": "主力日内",
+            "tier": "A+",
+            "direction": "LONG",
+            "bar_time": "2027-01-01 18:00",
+            "entry_price": 2000.0,
+            "current_price": 2005.0,
+            "stop_price": 1980.0,
+            "sl_pct": 1.0,
+            "tp_price": 2060.0,
+            "rr": 3.0,
+            "target_source": "PDH",
+            "est_liq": 1968.0,
+            "isolated_margin": 100.0,
+            "risk_usd": 50.0,
+            "expiry_bars": 4,
+        },
+        {
+            "event": "ORDER_FILLED",
+            "symbol": "ETHUSDT",
+            "tf": "1H+4H",
+            "role": "主力日内",
+            "tier": "A+",
+            "direction": "SHORT",
+            "bar_time": "2027-01-01 19:00",
+            "entry_price": 2000.0,
+            "stop_price": 2020.0,
+            "tp_price": 1940.0,
+            "rr": 3.0,
+            "target_source": "PDL",
+            "est_liq": 2032.0,
+            "isolated_margin": 100.0,
+        },
+        {
+            "event": "POSITION_CLOSED",
+            "symbol": "ETHUSDT",
+            "tf": "1H+4H",
+            "role": "主力日内",
+            "tier": "A+",
+            "direction": "SHORT",
+            "bar_time": "2027-01-01 21:00",
+            "entry_price": 2000.0,
+            "exit_price": 1940.0,
+            "reason": "TP2",
+            "r_multiple": 2.95,
+            "margin_roi_pct": 147.5,
+            "bars_held": 2,
+        },
+    ]
+    lc_embeds = build_discord_embeds(lifecycle_evs, {}, "2027-01-01 21:00 UTC")
+    assert "-1.00%" in lc_embeds[0]["fields"][1]["value"]
+    assert "+3.00%" in lc_embeds[0]["fields"][2]["value"]
+    assert "-1.00%" in lc_embeds[1]["fields"][1]["value"]
+    assert "+3.00%" in lc_embeds[1]["fields"][2]["value"]
+    assert "+3.00%" in lc_embeds[2]["fields"][0]["value"]

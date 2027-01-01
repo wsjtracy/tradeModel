@@ -26,6 +26,11 @@ def _fmt_px(px: float) -> str:
     return f"{px:,.6f}" if abs(px) < 1 else (f"{px:,.4f}" if abs(px) < 10 else f"{px:,.2f}")
 
 
+def _dir_pct(target_px: float, entry_px: float, direction: int) -> float:
+    """Signed directional % distance from entry (+ favorable, - adverse)."""
+    return ((target_px - entry_px) * direction / max(abs(entry_px), 1e-12)) * 100.0
+
+
 def _chunk_lines_to_fields(title_prefix: str, lines: List[str], max_chars: int = 960) -> List[Dict[str, Any]]:
     """Split lines into Discord embed fields safely under the 1024-char limit."""
     if not lines:
@@ -507,15 +512,24 @@ def build_discord_embeds(
     other_events = [e for e in events if e["event"] != "SL_TP_UPDATED"]
 
     for ev in sltp_events:
+        d = 1 if ev["direction"] == "LONG" else -1
+        ep = float(ev["entry_price"])
+        old_sl_pct = _dir_pct(float(ev["old_sl"]), ep, d)
+        new_sl_pct = _dir_pct(float(ev["new_sl"]), ep, d)
+        tp_pct = _dir_pct(float(ev["tp_price"]), ep, d)
         reason_tag = "激活吊灯追踪止损 (+1.2R 达标)" if ev.get("activated") else f"第 {ev.get('sl_move_count', 1)} 次单调收紧 SL"
-        tp_txt = f"维持原 TP `{_fmt_px(ev['tp_price'])}`" if not ev.get("tp_changed") else f"TP 已更新 → `{_fmt_px(ev['tp_price'])}`"
+        tp_txt = (
+            f"维持原 TP `{_fmt_px(ev['tp_price'])}` (`{tp_pct:+.2f}%`)"
+            if not ev.get("tp_changed")
+            else f"TP 已更新 → `{_fmt_px(ev['tp_price'])}` (`{tp_pct:+.2f}%`)"
+        )
         dir_icon = "▲ LONG" if ev["direction"] == "LONG" else "▼ SHORT"
         embeds.append({
             "title": f"🚨🔄 SL/TP 动态调整提醒 · {ev['symbol']} {dir_icon}",
             "description": f"**[{ev['tf']} {ev['role']} · {ev['tier']}]** · {reason_tag}",
             "color": COLOR_SL_TP,
             "fields": [
-                {"name": "止损变更 (SL)", "value": f"`{_fmt_px(ev['old_sl'])}` → **`{_fmt_px(ev['new_sl'])}`**\n幅度: `{ev.get('sl_change_pct', 0):.2f}%`", "inline": True},
+                {"name": "止损变更 (SL)", "value": f"`{_fmt_px(ev['old_sl'])}` (`{old_sl_pct:+.2f}%`) → **`{_fmt_px(ev['new_sl'])}`** (`{new_sl_pct:+.2f}%`)\n调整幅度: `{ev.get('sl_change_pct', 0):.2f}%`", "inline": True},
                 {"name": "保护收益", "value": f"锁定 **`{ev['locked_r']:+.2f}R`**\n最高 MFE: `{ev['mfe_r']:.2f}R`", "inline": True},
                 {"name": "止盈状态 (TP)", "value": tp_txt, "inline": True},
                 {"name": "入场价 / 现价", "value": f"入场 `{_fmt_px(ev['entry_price'])}` · 现价 `{_fmt_px(ev.get('current_price', ev['entry_price']))}`", "inline": False},
@@ -527,43 +541,51 @@ def build_discord_embeds(
     for ev in other_events:
         kind = ev["event"]
         is_long = ev["direction"] == "LONG"
+        d = 1 if is_long else -1
         dir_icon = "▲ LONG" if is_long else "▼ SHORT"
         sub = f"**[{ev['tf']} {ev['role']} · {ev['tier']}]**"
 
         if kind == "NEW_SIGNAL":
+            ep = float(ev["entry_price"])
+            sl_pct = _dir_pct(float(ev["stop_price"]), ep, d)
+            tp_pct = _dir_pct(float(ev["tp_price"]), ep, d)
             embeds.append({
                 "title": f"🆕 新信号挂单 · {ev['symbol']} {dir_icon}",
                 "description": f"{sub} · 目标形态: `{ev['target_source']}` · 预计 **`{ev['rr']:.2f}R`**",
                 "color": COLOR_LONG if is_long else COLOR_SHORT,
                 "fields": [
                     {"name": "Maker 限价入场", "value": f"**`{_fmt_px(ev['entry_price'])}`**\n现价 `{_fmt_px(ev.get('current_price', ev['entry_price']))}`", "inline": True},
-                    {"name": "止损 (SL)", "value": f"`{_fmt_px(ev['stop_price'])}`\n(`{ev['sl_pct']:.2f}%`)", "inline": True},
-                    {"name": "动态止盈 (TP)", "value": f"`{_fmt_px(ev['tp_price'])}`\n(`{ev['rr']:.2f}R`)", "inline": True},
+                    {"name": "止损 (SL)", "value": f"`{_fmt_px(ev['stop_price'])}`\n(`{sl_pct:+.2f}%`)", "inline": True},
+                    {"name": "动态止盈 (TP)", "value": f"`{_fmt_px(ev['tp_price'])}`\n(`{tp_pct:+.2f}%` · `{ev['rr']:.2f}R`)", "inline": True},
                     {"name": "50x 逐仓风控", "value": f"保证金 `${ev['isolated_margin']:,.1f}` · 风险 `${ev['risk_usd']:,.1f}` · 预估强平 `{_fmt_px(ev['est_liq'])}` · 有效 `{ev.get('expiry_bars', 4)}根`", "inline": False},
                 ],
                 "footer": {"text": f"{ev['bar_time']} UTC · 仅挂 Maker 限价单"},
             })
         elif kind == "ORDER_FILLED":
+            ep = float(ev["entry_price"])
+            sl_pct = _dir_pct(float(ev["stop_price"]), ep, d)
+            tp_pct = _dir_pct(float(ev["tp_price"]), ep, d)
             embeds.append({
                 "title": f"✅ 限价已成交进场 · {ev['symbol']} {dir_icon}",
                 "description": f"{sub} · 目标: `{ev['target_source']}` (`{ev['rr']:.2f}R`)",
                 "color": COLOR_LONG if is_long else COLOR_SHORT,
                 "fields": [
                     {"name": "成交均价", "value": f"**`{_fmt_px(ev['entry_price'])}`**", "inline": True},
-                    {"name": "初始 SL", "value": f"`{_fmt_px(ev['stop_price'])}`", "inline": True},
-                    {"name": "动态 TP", "value": f"`{_fmt_px(ev['tp_price'])}`", "inline": True},
+                    {"name": "初始 SL", "value": f"`{_fmt_px(ev['stop_price'])}`\n(`{sl_pct:+.2f}%`)", "inline": True},
+                    {"name": "动态 TP", "value": f"`{_fmt_px(ev['tp_price'])}`\n(`{tp_pct:+.2f}%`)", "inline": True},
                 ],
                 "footer": {"text": f"{ev['bar_time']} UTC · 保证金 ${ev['isolated_margin']:,.1f} · 强平 {_fmt_px(ev['est_liq'])}"},
             })
         elif kind == "POSITION_CLOSED":
             win = ev["r_multiple"] >= 0
             icon = "🟢" if win else "🔴"
+            move_pct = _dir_pct(float(ev["exit_price"]), float(ev["entry_price"]), d)
             embeds.append({
                 "title": f"{icon} 仓位出场 ({ev['reason']}) · {ev['symbol']} {dir_icon}",
                 "description": f"{sub} · 持仓 `{ev['bars_held']} 根K线`",
                 "color": COLOR_LONG if win else COLOR_SHORT,
                 "fields": [
-                    {"name": "入场 → 出场", "value": f"`{_fmt_px(ev['entry_price'])}` → **`{_fmt_px(ev['exit_price'])}`**", "inline": True},
+                    {"name": "入场 → 出场", "value": f"`{_fmt_px(ev['entry_price'])}` → **`{_fmt_px(ev['exit_price'])}`**\n价差: **`{move_pct:+.2f}%`**", "inline": True},
                     {"name": "净盈亏 (R)", "value": f"**`{ev['r_multiple']:+.2f}R`**", "inline": True},
                     {"name": "50x 保证金 ROI", "value": f"**`{ev['margin_roi_pct']:+.1f}%`**", "inline": True},
                 ],
@@ -589,33 +611,43 @@ def build_discord_embeds(
             for sym, tf, p in open_items:
                 if tf != tf_k:
                     continue
-                d_ico = "▲" if int(p["dir"]) > 0 else "▼"
-                d_lbl = "LONG" if int(p["dir"]) > 0 else "SHORT"
+                d = int(p["dir"])
+                d_ico = "▲" if d > 0 else "▼"
+                d_lbl = "LONG" if d > 0 else "SHORT"
+                ep = float(p["entry_price"])
                 cur_sl = float(p["cur_sl"])
                 init_sl = float(p.get("init_sl", cur_sl))
+                sl_pct = _dir_pct(cur_sl, ep, d)
+                tp_pct = _dir_pct(float(p["tp2_price"]), ep, d)
                 sl_tag = ""
                 if p.get("sl_changed_this_bar"):
-                    sl_tag = f" ⚡**本轮SL已改**(`{_fmt_px(p.get('last_old_sl', init_sl))}`→`{_fmt_px(cur_sl)}`)"
+                    old_sl_v = float(p.get("last_old_sl", init_sl))
+                    sl_tag = f" ⚡**本轮SL已改**(`{_fmt_px(old_sl_v)}`→`{_fmt_px(cur_sl)}`)"
                 elif int(p.get("sl_move_count", 0)) > 0:
                     sl_tag = f" ⚡SL已移(`{_fmt_px(init_sl)}`→`{_fmt_px(cur_sl)}`)"
                 tp_tag = " ⚡TP已改" if p.get("tp_changed_this_bar") else ""
                 ur = float(p.get("unrealized_r", 0.0))
-                lp = float(p.get("last_price", p["entry_price"]))
+                lp = float(p.get("last_price", ep))
+                float_pct = _dir_pct(lp, ep, d)
                 tf_lines.append(
-                    f"🔥 **{d_ico} {sym}** `{p.get('tier', '')}` {d_lbl} | 浮盈 **`{ur:+.2f}R`** (MFE `{float(p.get('mfe_r', 0)):.2f}R`)\n"
-                    f"└ 入场 `{_fmt_px(p['entry_price'])}` · 现 `{_fmt_px(lp)}` | SL `{_fmt_px(cur_sl)}`{sl_tag} | TP `{_fmt_px(p['tp2_price'])}`{tp_tag} | `{p.get('bars_held', 0)}根`"
+                    f"🔥 **{d_ico} {sym}** `{p.get('tier', '')}` {d_lbl} | 浮盈 **`{ur:+.2f}R` (`{float_pct:+.2f}%`)** (MFE `{float(p.get('mfe_r', 0)):.2f}R`)\n"
+                    f"└ 入场 `{_fmt_px(ep)}` · 现 `{_fmt_px(lp)}` | SL `{_fmt_px(cur_sl)}` (`{sl_pct:+.2f}%`){sl_tag} | TP `{_fmt_px(p['tp2_price'])}` (`{tp_pct:+.2f}%`){tp_tag} | `{p.get('bars_held', 0)}根`"
                 )
             for sym, tf, p in pending_items:
                 if tf != tf_k:
                     continue
-                d_ico = "▲" if int(p["dir"]) > 0 else "▼"
-                d_lbl = "LONG" if int(p["dir"]) > 0 else "SHORT"
-                lp = float(p.get("last_price", p["entry_price"]))
+                d = int(p["dir"])
+                d_ico = "▲" if d > 0 else "▼"
+                d_lbl = "LONG" if d > 0 else "SHORT"
+                ep = float(p["entry_price"])
+                lp = float(p.get("last_price", ep))
+                sl_pct = _dir_pct(float(p["stop_price"]), ep, d)
+                tp_pct = _dir_pct(float(p["tp2_price"]), ep, d)
                 dist = float(p.get("distance_to_fill_pct", 0.0))
                 rem = int(p.get("expiry_remaining", 0))
                 tf_lines.append(
                     f"⏳ **{d_ico} {sym}** `{p.get('tier', '')}` {d_lbl} | **`{float(p.get('planned_rr', 2.0)):.2f}R`** `{p.get('target_source', '')}`\n"
-                    f"└ 限价 `{_fmt_px(p['entry_price'])}` (距现 `{dist:+.2f}%`) | SL `{_fmt_px(p['stop_price'])}` | TP `{_fmt_px(p['tp2_price'])}` | 余 `{rem}根`"
+                    f"└ 限价 `{_fmt_px(ep)}` (距现 `{dist:+.2f}%`) | SL `{_fmt_px(p['stop_price'])}` (`{sl_pct:+.2f}%`) | TP `{_fmt_px(p['tp2_price'])}` (`{tp_pct:+.2f}%`) | 余 `{rem}根`"
                 )
             if tf_lines:
                 board_fields.extend(_chunk_lines_to_fields(f"{tf_icons.get(tf_k, tf_k)} · {len(tf_lines)}单", tf_lines))
@@ -641,13 +673,23 @@ def build_discord_embeds(
 def format_discord_event(ev: Dict[str, Any], pages_url: str = "") -> str:
     """Plain-text fallback formatter for non-Discord webhooks (WeCom/DingTalk)."""
     kind = ev["event"]
+    d = 1 if ev.get("direction") == "LONG" else -1
     head = f"[{ev['tf']} {ev['role']} | {ev['tier']}] {ev['symbol']} {ev['direction']}"
+    ep = float(ev.get("entry_price", 0.0))
     if kind == "SL_TP_UPDATED":
-        return f"🔄 SL/TP调整 {head} | SL {_fmt_px(ev['old_sl'])} -> {_fmt_px(ev['new_sl'])} (锁 {ev['locked_r']:+.2f}R) | TP {_fmt_px(ev['tp_price'])}"
+        old_p = _dir_pct(float(ev["old_sl"]), ep, d)
+        new_p = _dir_pct(float(ev["new_sl"]), ep, d)
+        tp_p = _dir_pct(float(ev["tp_price"]), ep, d)
+        return f"🔄 SL/TP调整 {head} | SL {_fmt_px(ev['old_sl'])}({old_p:+.2f}%) -> {_fmt_px(ev['new_sl'])}({new_p:+.2f}%) (锁 {ev['locked_r']:+.2f}R) | TP {_fmt_px(ev['tp_price'])}({tp_p:+.2f}%)"
     if kind == "NEW_SIGNAL":
-        return f"🆕 新挂单 {head} | 入场 {_fmt_px(ev['entry_price'])} | SL {_fmt_px(ev['stop_price'])} | TP {_fmt_px(ev['tp_price'])} ({ev['rr']:.2f}R)"
+        sl_p = _dir_pct(float(ev["stop_price"]), ep, d)
+        tp_p = _dir_pct(float(ev["tp_price"]), ep, d)
+        return f"🆕 新挂单 {head} | 入场 {_fmt_px(ep)} | SL {_fmt_px(ev['stop_price'])}({sl_p:+.2f}%) | TP {_fmt_px(ev['tp_price'])}({tp_p:+.2f}% · {ev['rr']:.2f}R)"
     if kind == "ORDER_FILLED":
-        return f"✅ 已成交 {head} | 成交 {_fmt_px(ev['entry_price'])} | SL {_fmt_px(ev['stop_price'])} | TP {_fmt_px(ev['tp_price'])}"
+        sl_p = _dir_pct(float(ev["stop_price"]), ep, d)
+        tp_p = _dir_pct(float(ev["tp_price"]), ep, d)
+        return f"✅ 已成交 {head} | 成交 {_fmt_px(ep)} | SL {_fmt_px(ev['stop_price'])}({sl_p:+.2f}%) | TP {_fmt_px(ev['tp_price'])}({tp_p:+.2f}%)"
     if kind == "POSITION_CLOSED":
-        return f"🏁 出场({ev['reason']}) {head} | {ev['r_multiple']:+.2f}R"
+        mv_p = _dir_pct(float(ev["exit_price"]), ep, d)
+        return f"🏁 出场({ev['reason']}) {head} | {ev['r_multiple']:+.2f}R ({mv_p:+.2f}%)"
     return f"{kind} {head}"

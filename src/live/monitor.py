@@ -330,8 +330,9 @@ def scan_once(
                     "vol_z": round(float(fr["vol_z"]), 2),
                     "limit_entry": round(entry_p, 6 if entry_p < 1 else 4),
                     "stop_loss": round(sl_p, 6 if entry_p < 1 else 4),
-                    "sl_pct": round(plan.sl_pct * 100.0, 2),
+                    "sl_pct": round(((sl_p - entry_p) * d / max(abs(entry_p), 1e-12)) * 100.0, 2),
                     "tp_target": round(tp_p, 6 if entry_p < 1 else 4),
+                    "tp_pct": round(((tp_p - entry_p) * d / max(abs(entry_p), 1e-12)) * 100.0, 2),
                     "rr": round(rr_val, 2),
                     "est_liq": round(plan.approx_liq_price, 6 if entry_p < 1 else 4),
                     "leverage": leverage,
@@ -347,7 +348,7 @@ def scan_once(
                     _log_signal(log_dir, payload)
                     _send_webhook(
                         f"[{label} {role} | {tier}] {sym} {payload['direction']} Limit @ {payload['limit_entry']} "
-                        f"| SL {payload['stop_loss']} ({payload['sl_pct']}%) | TP {payload['tp_target']} ({payload['rr']}R · {t_src}) "
+                        f"| SL {payload['stop_loss']} ({payload['sl_pct']:+.2f}%) | TP {payload['tp_target']} ({payload['tp_pct']:+.2f}% · {payload['rr']}R · {t_src}) "
                         f"| {leverage}x Margin ${payload['isolated_margin_usd']} | Risk ${payload['risk_usd']}"
                     )
                     print("\a", end="", flush=True)
@@ -396,8 +397,8 @@ def scan_once(
                 p["target_source"],
                 f"{p['rr']:.2f}R",
                 f"{p['limit_entry']:{px_fmt}}",
-                f"{p['stop_loss']:{px_fmt}} ({p['sl_pct']:.2f}%)",
-                f"{p['tp_target']:{px_fmt}}",
+                f"{p['stop_loss']:{px_fmt}} ({p['sl_pct']:+.2f}%)",
+                f"{p['tp_target']:{px_fmt}} ({p['tp_pct']:+.2f}%)",
                 f"{p['est_liq']:{px_fmt}}",
                 f"${p['isolated_margin_usd']:,.1f}",
                 f"${p['risk_usd']:,.1f}",

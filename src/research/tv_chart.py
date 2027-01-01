@@ -45,6 +45,10 @@ TF_COLOR = {
 }
 
 
+def _dir_pct(target_px: float, entry_px: float, direction: int) -> float:
+    return ((target_px - entry_px) * direction / max(abs(entry_px), 1e-12)) * 100.0
+
+
 def attach_htf_overlays(html_payload: Dict[str, Any]) -> None:
     """In-place map higher-timeframe closed trades & pending setups onto lower-TF candle indices."""
     for sym, s_obj in html_payload.get("symbols", {}).items():
@@ -212,12 +216,13 @@ def render_static_tv_png(
             ax.text(i_ent, hi[i_ent] + pad_px * 1.9, cur_short, color="#ff8a80", fontsize=6.5, ha="center", va="bottom", fontweight="bold", zorder=6)
 
         ex_y = hi[i_ex] + pad_px if is_win else lo[i_ex] - pad_px
+        move_pct = _dir_pct(ex_px, e_px, d)
         if is_win:
             ax.text(i_ex, ex_y, "+", color="#00e676", fontsize=16, fontweight="bold", ha="center", va="center", zorder=7)
-            ax.text(i_ex, ex_y + pad_px * 0.9, f"{net_r:+.1f}R", color="#69f0ae", fontsize=7.0, fontweight="bold", ha="center", va="bottom", zorder=7)
+            ax.text(i_ex, ex_y + pad_px * 0.9, f"{net_r:+.1f}R\n{move_pct:+.2f}%", color="#69f0ae", fontsize=6.6, fontweight="bold", ha="center", va="bottom", linespacing=1.15, zorder=7)
         else:
             ax.text(i_ex, ex_y, "−", color="#ff5252", fontsize=18, fontweight="bold", ha="center", va="center", zorder=7)
-            ax.text(i_ex, ex_y - pad_px * 0.9, f"{net_r:+.1f}R", color="#ff8a80", fontsize=7.0, fontweight="bold", ha="center", va="top", zorder=7)
+            ax.text(i_ex, ex_y - pad_px * 0.9, f"{net_r:+.1f}R\n{move_pct:+.2f}%", color="#ff8a80", fontsize=6.6, fontweight="bold", ha="center", va="top", linespacing=1.15, zorder=7)
 
     # Higher-Timeframe Overlays ([1H] amber, [4H] cyan)
     for ov in (htf_overlays or []):
@@ -256,8 +261,9 @@ def render_static_tv_png(
                     bbox=dict(boxstyle="round,pad=0.18", facecolor=h_col, edgecolor="none", alpha=0.95), zorder=9)
 
         ex_y = hi[i_ex] + m_pad if is_win else lo[i_ex] - m_pad
-        ex_lbl = f"{'+' if is_win else '−'}{h_short} {net_r:+.1f}R"
-        ax.text(i_ex, ex_y, ex_lbl, color=h_col, fontsize=7.2, fontweight="bold", ha="center", va="center",
+        ov_pct = float(ov.get("pct", _dir_pct(ex_px, e_px, d)))
+        ex_lbl = f"{'+' if is_win else '−'}{h_short} {net_r:+.1f}R ({ov_pct:+.2f}%)"
+        ax.text(i_ex, ex_y, ex_lbl, color=h_col, fontsize=7.0, fontweight="bold", ha="center", va="center",
                 bbox=dict(boxstyle="round,pad=0.16", facecolor="#131722", edgecolor=h_col, linewidth=0.9, alpha=0.92), zorder=9)
 
     # Pending setups (current TF + overlaid HTF)
@@ -266,18 +272,33 @@ def render_static_tv_png(
         h_tf = str(hp.get("tf", ""))
         all_pend.append((str(hp.get("tf_short", h_tf)), TF_COLOR.get(h_tf, "#22d3ee"), hp))
 
+    used_label_ys: List[float] = []
+    min_label_gap = y_span * 0.062
     for p_lbl, p_col, ps in all_pend:
         d = int(ps["dir"])
         ep = float(ps.get("entry_price", ps.get("entry", 0)))
         sp = float(ps.get("stop_price", ps.get("sl", 0)))
         tp = float(ps.get("tp2_price", ps.get("tp2", 0)))
         rr = float(ps.get("planned_rr", ps.get("rr", 2.0)))
+        sl_pct = float(ps.get("sl_pct", _dir_pct(sp, ep, d)))
+        tp_pct = float(ps.get("tp_pct", _dir_pct(tp, ep, d)))
         i_s = max(n - 6, 0)
         ax.add_patch(mpatches.Rectangle((i_s, min(ep, sp)), 10, abs(ep - sp), facecolor="#ef5350", alpha=0.16, edgecolor=p_col, ls="--", lw=0.8, zorder=5))
         ax.add_patch(mpatches.Rectangle((i_s, min(ep, tp)), 10, abs(tp - ep), facecolor="#26a69a", alpha=0.16, edgecolor=p_col, ls="--", lw=0.8, zorder=5))
         ax.plot([i_s, i_s + 10], [ep, ep], color=p_col, lw=1.3, zorder=6)
         ep_s = f"{ep:,.4f}" if ep < 10 else f"{ep:,.1f}"
-        ax.text(i_s + 10.5, ep, f"LIVE [{p_lbl}] {'LONG' if d > 0 else 'SHORT'} {ep_s} ({rr:.1f}R)", color=p_col, fontsize=7.2, fontweight="bold", va="center")
+        lbl_y = ep
+        for prev_y in used_label_ys:
+            if abs(lbl_y - prev_y) < min_label_gap:
+                lbl_y = prev_y + (min_label_gap if lbl_y >= prev_y else -min_label_gap)
+        used_label_ys.append(lbl_y)
+        ax.text(
+            i_s + 10.5, lbl_y,
+            f"LIVE [{p_lbl}] {'LONG' if d > 0 else 'SHORT'} {ep_s}\n{rr:.1f}R | SL {sl_pct:+.2f}% TP {tp_pct:+.2f}%",
+            color=p_col, fontsize=6.6, fontweight="bold", va="center", linespacing=1.18,
+            bbox=dict(boxstyle="round,pad=0.20", facecolor="#131722", edgecolor=p_col, linewidth=0.8, alpha=0.92),
+            zorder=10,
+        )
 
     step = max(n // 10, 1)
     ticks = list(range(0, n, step))
@@ -294,7 +315,7 @@ def render_static_tv_png(
         a.yaxis.tick_right()
         a.yaxis.set_label_position("right")
 
-    ax.set_xlim(-2, n + 20)
+    ax.set_xlim(-2, n + 36)
     ax.set_ylim(lo.min() - y_span * 0.17, hi.max() + y_span * 0.19)
     ax_v.set_ylabel("Vol", color="#787b86", fontsize=8.5)
 
@@ -447,6 +468,14 @@ function fmtPx(p) {{
   return p < 1 ? p.toFixed(4) : (p < 100 ? p.toFixed(3) : p.toFixed(1));
 }}
 
+function dirPct(target, entry, dir) {{
+  return ((target - entry) * dir / Math.max(Math.abs(entry), 1e-12)) * 100;
+}}
+
+function fmtPct(v, dp = 2) {{
+  return (v >= 0 ? '+' : '') + v.toFixed(dp) + '%';
+}}
+
 function renderTfPanel() {{
   const panel = document.getElementById('tf-panel');
   panel.innerHTML = '';
@@ -541,7 +570,9 @@ function buildSidebar() {{
     div.className = 't-item';
     div.style.background = p.isHTF ? '#172536' : '#2a2414';
     const dc = p.dir > 0 ? 'g' : 'r';
-    div.innerHTML = `<div><span class="tf-pill ${{pillCls(p.tf)}}">${{p.tf}}</span> <span class="${{dc}}">${{p.dir > 0 ? '▲ LONG' : '▼ SHORT'}}</span> <span style="color:#fde047">[LIVE]</span><div class="t-sub">Limit ${{fmtPx(p.entry)}} · ${{p.src}}</div></div><div style="text-align:right;color:#fde047"><b>${{p.rr.toFixed(2)}}R</b><div class="t-sub">SL ${{fmtPx(p.sl)}}</div></div>`;
+    const slPct = (p.sl_pct != null) ? p.sl_pct : dirPct(p.sl, p.entry, p.dir);
+    const tpPct = (p.tp_pct != null) ? p.tp_pct : dirPct(p.tp2, p.entry, p.dir);
+    div.innerHTML = `<div><span class="tf-pill ${{pillCls(p.tf)}}">${{p.tf}}</span> <span class="${{dc}}">${{p.dir > 0 ? '▲ LONG' : '▼ SHORT'}}</span> <span style="color:#fde047">[LIVE]</span><div class="t-sub">Limit ${{fmtPx(p.entry)}} · ${{p.src}}</div></div><div style="text-align:right;color:#fde047"><b>${{p.rr.toFixed(2)}}R</b><div class="t-sub">SL (${{fmtPct(slPct, 2)}}) / TP (${{fmtPct(tpPct, 2)}})</div></div>`;
     div.onclick = () => {{ setRange(168); draw(); }};
     list.appendChild(div);
   }});
@@ -552,7 +583,8 @@ function buildSidebar() {{
     const win = t.pnl > 0;
     const dc = t.dir > 0 ? 'g' : 'r';
     const rc = win ? 'g' : 'r';
-    div.innerHTML = `<div><span class="${{dc}}">${{t.dir > 0 ? '▲' : '▼'}}</span> <span class="tf-pill ${{pillCls(curTF)}}">${{TF_SHORT[curTF]}}</span> ${{t.et.slice(5,16)}}<div class="t-sub">${{t.src}} · 计划${{t.rr.toFixed(2)}}R</div></div><div style="text-align:right"><span class="${{rc}}">${{win ? '+' : '−'}} ${{t.r >= 0 ? '+' : ''}}${{t.r.toFixed(2)}}R</span><div class="t-sub">${{t.pnl >= 0 ? '+' : ''}}$${{t.pnl.toFixed(0)}}</div></div>`;
+    const movePct = (t.pct != null) ? t.pct : dirPct(t.exit, t.entry, t.dir);
+    div.innerHTML = `<div><span class="${{dc}}">${{t.dir > 0 ? '▲' : '▼'}}</span> <span class="tf-pill ${{pillCls(curTF)}}">${{TF_SHORT[curTF]}}</span> ${{t.et.slice(5,16)}}<div class="t-sub">${{t.src}} · 计划${{t.rr.toFixed(2)}}R</div></div><div style="text-align:right"><span class="${{rc}}">${{win ? '+' : '−'}} ${{t.r >= 0 ? '+' : ''}}${{t.r.toFixed(2)}}R · ${{fmtPct(movePct, 2)}}</span><div class="t-sub">${{t.pnl >= 0 ? '+' : ''}}$${{t.pnl.toFixed(0)}}</div></div>`;
     div.onclick = () => {{
       const n = d.candles.length;
       viewCount = Math.min(200, n);
@@ -691,9 +723,10 @@ function draw() {{
     ctx.fillStyle = win ? '#00e676' : '#ff5252';
     ctx.fillText(win ? '+' : '−', xx, yx);
     if (cnt <= 520) {{
+      const movePct = (t.pct != null) ? t.pct : dirPct(t.exit, t.entry, t.dir);
       ctx.font = 'bold 9px sans-serif';
       ctx.fillStyle = win ? '#69f0ae' : '#ff8a80';
-      ctx.fillText((t.r >= 0 ? '+' : '') + t.r.toFixed(1) + 'R', xx, yx + (win ? -11 : 12));
+      ctx.fillText(`${{t.r >= 0 ? '+' : ''}}${{t.r.toFixed(1)}}R (${{fmtPct(movePct, 1)}})`, xx, yx + (win ? -11 : 12));
     }}
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     hitTrades.push({{t: {{...t, tf: curTF, role: d.desc}}, xe, ye, xx, yx}});
@@ -740,12 +773,14 @@ function draw() {{
       ctx.fillStyle = '#0f172a';
       ctx.fillText(bTxt, xe, by + 0.5);
 
-      // Exit badge +4H / −1H
-      const eTxt = `${{win ? '+' : '−'}}${{ov.tf_short}}`;
+      // Exit badge +4H +1.2% / −1H -0.9%
+      const ovPct = (ov.pct != null) ? ov.pct : dirPct(ov.exit, ov.entry, ov.dir);
+      const eTxt = `${{win ? '+' : '−'}}${{ov.tf_short}} ${{fmtPct(ovPct, 1)}}`;
+      const bwBadge = Math.max(48, Math.ceil(ctx.measureText(eTxt).width) + 10);
       ctx.fillStyle = '#131722';
-      ctx.fillRect(xx - 16, yx - 8, 32, 16);
+      ctx.fillRect(xx - bwBadge / 2, yx - 8, bwBadge, 16);
       ctx.strokeStyle = hCol; ctx.lineWidth = 1.1;
-      ctx.strokeRect(xx - 16, yx - 8, 32, 16);
+      ctx.strokeRect(xx - bwBadge / 2, yx - 8, bwBadge, 16);
       ctx.fillStyle = hCol;
       ctx.fillText(eTxt, xx, yx + 0.5);
 
@@ -786,10 +821,13 @@ function draw() {{
     }});
     if (best) {{
       const wc = best.pnl > 0 ? 'g' : 'r';
+      const slPct = (best.sl_pct != null) ? best.sl_pct : dirPct(best.sl, best.entry, best.dir);
+      const tpPct = (best.tp_pct != null) ? best.tp_pct : dirPct(best.tp2, best.entry, best.dir);
+      const movePct = (best.pct != null) ? best.pct : dirPct(best.exit, best.entry, best.dir);
       tip.style.display = 'block';
       tip.style.left = Math.min(W - 260, mouseX + 14) + 'px';
       tip.style.top = Math.max(12, mouseY - 125) + 'px';
-      tip.innerHTML = `<span class="tf-pill ${{pillCls(best.tf)}}">${{best.tf}} · ${{best.role || ''}}</span><br><b class="${{best.dir>0?'g':'r'}}">${{best.dir>0?'▲ LONG':'▼ SHORT'}}</b> · ${{best.trig}} (${{best.phase}})<br>目标形态: <b>${{best.src}}</b> · 动态R:R: <b>${{best.rr.toFixed(2)}}R</b><br>入场: <b>${{fmtPx(best.entry)}}</b> (${{best.et.slice(0,16)}})<br>止损: <b>${{fmtPx(best.sl)}}</b> &nbsp; 止盈: <b>${{fmtPx(best.tp2)}}</b><br>出场: <b>${{fmtPx(best.exit)}}</b> (${{best.reason}})<br>结果: <b class="${{wc}}">${{best.pnl>0?'+':'−'}} ${{best.r>=0?'+':''}}${{best.r.toFixed(2)}}R (${{best.pnl>=0?'+':''}}$${{best.pnl.toFixed(1)}})</b>`;
+      tip.innerHTML = `<span class="tf-pill ${{pillCls(best.tf)}}">${{best.tf}} · ${{best.role || ''}}</span><br><b class="${{best.dir>0?'g':'r'}}">${{best.dir>0?'▲ LONG':'▼ SHORT'}}</b> · ${{best.trig}} (${{best.phase}})<br>目标形态: <b>${{best.src}}</b> · 动态R:R: <b>${{best.rr.toFixed(2)}}R</b><br>入场: <b>${{fmtPx(best.entry)}}</b> (${{best.et.slice(0,16)}})<br>止损: <b>${{fmtPx(best.sl)}} (${{fmtPct(slPct, 2)}})</b> &nbsp; 止盈: <b>${{fmtPx(best.tp2)}} (${{fmtPct(tpPct, 2)}})</b><br>出场: <b>${{fmtPx(best.exit)}}</b> (${{best.reason}})<br>入场→出场价差: <b class="${{wc}}">${{fmtPct(movePct, 2)}}</b><br>结果: <b class="${{wc}}">${{best.pnl>0?'+':'−'}} ${{best.r>=0?'+':''}}${{best.r.toFixed(2)}}R (${{best.pnl>=0?'+':''}}$${{best.pnl.toFixed(1)}})</b>`;
     }} else {{
       tip.style.display = 'none';
     }}
