@@ -24,6 +24,7 @@ from src.data.live_feed import fetch_klines_paginated, fetch_recent_funding
 from src.live.daily_report import (
     aggregate_daily_stats,
     build_daily_summary_embeds,
+    export_daily_github_views,
     format_daily_markdown,
     resolve_report_window,
     update_daily_excel,
@@ -146,7 +147,14 @@ def main() -> None:
 
     if args.excel is not None:
         update_daily_excel(args.excel, stats, date_label, window_desc)
-        print(f"Updated daily Excel ledger: {args.excel} ({args.excel.stat().st_size / 1024:.1f} KB)")
+        csv_p, md_p = export_daily_github_views(
+            args.excel,
+            args.excel.with_suffix(".csv"),
+            args.excel.with_suffix(".md"),
+            excel_url=args.excel_url or "https://github.com/wsjtracy/tradeModel/raw/main/reports/daily_trading_log.xlsx",
+            pages_url=args.pages_url or "https://wsjtracy.github.io/tradeModel/",
+        )
+        print(f"Updated daily Excel ledger: {args.excel} ({args.excel.stat().st_size / 1024:.1f} KB) + {csv_p.name} + {md_p.name}")
 
     embeds = build_daily_summary_embeds(stats, date_label, window_desc, pages_url=args.pages_url, excel_url=args.excel_url)
     if not args.no_discord:

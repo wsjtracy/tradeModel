@@ -206,3 +206,14 @@ def test_update_daily_excel_idempotent_and_multi_day(tmp_path) -> None:
     assert wb2["每日总览"]["A3"].value == "2027-01-02"
     assert wb2["每日总览"]["J3"].value == "=SUM($H$2:H3)"
     assert wb2["每日总览"]["K3"].value == "=SUM($I$2:I3)"
+
+    # Export GitHub-previewable CSV & Markdown views
+    from src.live.daily_report import export_daily_github_views
+    csv_p, md_p = export_daily_github_views(xlsx, tmp_path / "daily_trading_log.csv", tmp_path / "daily_trading_log.md")
+    assert csv_p.exists() and md_p.exists()
+    csv_txt = csv_p.read_text(encoding="utf-8-sig")
+    md_txt = md_p.read_text(encoding="utf-8")
+    assert "2027-01-01" in csv_txt and "2027-01-02" in csv_txt
+    assert "2.5" in csv_txt and "125.0" in csv_txt
+    assert "2027-01-01" in md_txt and "2027-01-02" in md_txt
+    assert "+2.50R" in md_txt and "$+125.00" in md_txt

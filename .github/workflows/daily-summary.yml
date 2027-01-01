@@ -56,17 +56,17 @@ jobs:
             --pages-url "https://wsjtracy.github.io/tradeModel/" \
             --step-summary "$GITHUB_STEP_SUMMARY"
 
-      - name: Commit Excel ledger if changed
+      - name: Commit Excel, CSV & Markdown ledgers if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet reports/daily_trading_log.xlsx 2>/dev/null || [ -n "$(git status --porcelain reports/daily_trading_log.xlsx)" ]; then
-            git add reports/daily_trading_log.xlsx
-            git commit -m "chore(report): update daily trading Excel log"
+          if ! git diff --quiet reports/daily_trading_log.xlsx reports/daily_trading_log.csv reports/daily_trading_log.md 2>/dev/null || [ -n "$(git status --porcelain reports/daily_trading_log.xlsx reports/daily_trading_log.csv reports/daily_trading_log.md)" ]; then
+            git add reports/daily_trading_log.xlsx reports/daily_trading_log.csv reports/daily_trading_log.md
+            git commit -m "chore(report): update daily trading logs (xlsx/csv/md)"
             git pull --rebase origin main || true
             git push origin HEAD:main
           else
-            echo "No Excel ledger change to commit."
+            echo "No daily log changes to commit."
           fi
 
       - name: Upload Excel artifact

@@ -595,3 +595,97 @@ def update_daily_excel(
 
     wb.save(excel_path)
     return excel_path
+
+
+def export_daily_github_views(
+    excel_path: Path,
+    csv_path: Path,
+    md_path: Path,
+    excel_url: str = "https://github.com/wsjtracy/tradeModel/raw/main/reports/daily_trading_log.xlsx",
+    pages_url: str = "https://wsjtracy.github.io/tradeModel/",
+    max_detail_days: int = 14,
+) -> Tuple[Path, Path]:
+    """Export GitHub-previewable CSV and Markdown tables from the daily Excel workbook."""
+    import csv
+    from openpyxl import load_workbook
+
+    wb = load_workbook(excel_path, data_only=False)
+    ov_rows = _read_existing_sheet_rows(wb, "每日总览", skip_date="")
+    sym_rows = _read_existing_sheet_rows(wb, "交易对明细", skip_date="")
+    ov_rows.sort(key=lambda r: str(r[0]))
+
+    # Recompute cumulative R / PnL numerically (Excel formulas aren't cached by openpyxl)
+    cum_r = 0.0
+    cum_pnl = 0.0
+    ov_computed: List[List[Any]] = []
+    for row in ov_rows:
+        r_vals = list(row)
+        while len(r_vals) < len(OVERVIEW_HEADERS):
+            r_vals.append(None)
+        day_r = float(r_vals[7] or 0.0)
+        day_pnl = float(r_vals[8] or 0.0)
+        cum_r += day_r
+        cum_pnl += day_pnl
+        r_vals[9] = round(cum_r, 2)
+        r_vals[10] = round(cum_pnl, 2)
+        ov_computed.append(r_vals)
+
+    # 1. UTF-8 BOM CSV (GitHub renders natively as searchable table & Excel opens Chinese cleanly)
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(OVERVIEW_HEADERS)
+        for r_vals in ov_computed:
+            w.writerow(r_vals)
+
+    # 2. GitHub-rendered Markdown (newest date on top for easy web/mobile browsing)
+    md_path.parent.mkdir(parents=True, exist_ok=True)
+    md_lines = [
+        "# 📊 每日交易台账（云端自动更新）",
+        "",
+        f"> 由 GitHub Actions 每天 `00:05`（北京时间）自动运行并提交更新，无需本地开机。",
+        f"> - 📥 **[下载 Excel 台账 (daily_trading_log.xlsx)]({excel_url})**",
+        f"> - 📄 **[查看 CSV 表格 (daily_trading_log.csv)](./daily_trading_log.csv)**",
+        f"> - 📈 **[打开实时交互 TradingView 图表]({pages_url})**",
+        "",
+        f"## 每日总览（共 {len(ov_computed)} 天 · 累计净收益 **`{cum_r:+.2f}R` / `${cum_pnl:+.2f}`**）",
+        "",
+        "| 日期(UTC+8) | 开单 | 平仓 | 胜/负 | 胜率 | 当日净R | 当日盈亏($) | 累计净R | 累计盈亏($) | 盈亏比 | PF | 计划均R:R | 均价差 | 活跃币数 | 期末持仓/挂单 |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for r in reversed(ov_computed):
+        md_lines.append(
+            f"| {r[0]} | {r[2]} | {r[3]} | {r[4]}/{r[5]} | {float(r[6] or 0):.1f}% "
+            f"| {float(r[7] or 0):+.2f}R | ${float(r[8] or 0):+.2f} "
+            f"| {float(r[9] or 0):+.2f}R | ${float(r[10] or 0):+.2f} "
+            f"| {r[11]} | {r[12]} | {float(r[13] or 0):.2f}R | {float(r[14] or 0):+.2f}% "
+            f"| {r[18]} | {r[19]}/{r[20]} |"
+        )
+    if not ov_computed:
+        md_lines.append("| (暂无记录) | 0 | 0 | 0/0 | 0.0% | +0.00R | $0.00 | +0.00R | $0.00 | — | — | 0.00R | +0.00% | 0 | 0/0 |")
+
+    # Group per-symbol rows by date (newest first, up to max_detail_days)
+    sym_by_date: Dict[str, List[List[Any]]] = {}
+    for row in sym_rows:
+        d_key = str(row[0])
+        sym_by_date.setdefault(d_key, []).append(row)
+
+    recent_dates = sorted(sym_by_date.keys(), reverse=True)[:max_detail_days]
+    if recent_dates:
+        md_lines.extend(["", "## 各交易对明细（最近 14 天）"])
+        for d_key in recent_dates:
+            md_lines.extend([
+                "",
+                f"### {d_key}",
+                "| 交易对 | 开单 | 平仓 | 胜/负 | 胜率 | 净R | 净盈亏($) | 盈亏比 | PF | 计划R:R | 均价差 |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            ])
+            for sr in sym_by_date[d_key]:
+                md_lines.append(
+                    f"| {sr[1]} | {sr[2]} | {sr[3]} | {sr[4]}/{sr[5]} | {float(sr[6] or 0):.1f}% "
+                    f"| {float(sr[7] or 0):+.2f}R | ${float(sr[8] or 0):+.2f} "
+                    f"| {sr[9]} | {sr[10]} | {float(sr[11] or 0):.2f}R | {float(sr[12] or 0):+.2f}% |"
+                )
+
+    md_path.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
+    return csv_path, md_path
