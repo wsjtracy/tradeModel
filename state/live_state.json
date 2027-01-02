@@ -41,7 +41,7 @@
       "position": null
     },
     "ZECUSDT:15M+1H": {
-      "last_processed_open_time": 1798886700000,
+      "last_processed_open_time": 1798887600000,
       "pending": null,
       "position": null
     },
@@ -56,7 +56,7 @@
       "position": null
     },
     "HYPEUSDT:15M+1H": {
-      "last_processed_open_time": 1798886700000,
+      "last_processed_open_time": 1798887600000,
       "pending": null,
       "position": {
         "dir": 1,
@@ -81,11 +81,11 @@
         "risk_usd": 50.00000000000001,
         "entry_time": "2027-01-02 10:45",
         "entry_open_time": 1798886700000,
-        "bars_held": 0,
-        "mfe_r": 0.0,
-        "best_px": 67.89999999999999,
-        "last_price": 67.84,
-        "unrealized_r": -0.18,
+        "bars_held": 1,
+        "mfe_r": 1.1192930780559898,
+        "best_px": 68.28,
+        "last_price": 68.18,
+        "unrealized_r": 0.82,
         "trail_active": false
       }
     },
@@ -100,7 +100,7 @@
       "position": null
     },
     "ADAUSDT:15M+1H": {
-      "last_processed_open_time": 1798886700000,
+      "last_processed_open_time": 1798887600000,
       "pending": null,
       "position": null
     },
@@ -115,7 +115,7 @@
       "position": null
     },
     "NEARUSDT:15M+1H": {
-      "last_processed_open_time": 1798886700000,
+      "last_processed_open_time": 1798887600000,
       "pending": null,
       "position": null
     },
@@ -130,7 +130,7 @@
       "position": null
     },
     "INJUSDT:15M+1H": {
-      "last_processed_open_time": 1798886700000,
+      "last_processed_open_time": 1798887600000,
       "pending": null,
       "position": null
     },
@@ -145,7 +145,7 @@
       "position": null
     },
     "SUIUSDT:15M+1H": {
-      "last_processed_open_time": 1798886700000,
+      "last_processed_open_time": 1798887600000,
       "pending": null,
       "position": {
         "dir": -1,
@@ -170,11 +170,11 @@
         "risk_usd": 50.00000000000001,
         "entry_time": "2027-01-02 10:45",
         "entry_open_time": 1798886700000,
-        "bars_held": 0,
-        "mfe_r": 0.0,
-        "best_px": 0.5227999999999999,
-        "last_price": 0.5221,
-        "unrealized_r": 0.27,
+        "bars_held": 1,
+        "mfe_r": 0.26778882938023013,
+        "best_px": 0.5221,
+        "last_price": 0.5222,
+        "unrealized_r": 0.23,
         "trail_active": false
       }
     },
@@ -189,7 +189,7 @@
       "position": null
     },
     "WLDUSDT:15M+1H": {
-      "last_processed_open_time": 1798886700000,
+      "last_processed_open_time": 1798887600000,
       "pending": null,
       "position": null
     },
@@ -204,7 +204,7 @@
       "position": null
     },
     "KAITOUSDT:15M+1H": {
-      "last_processed_open_time": 1798886700000,
+      "last_processed_open_time": 1798887600000,
       "pending": null,
       "position": null
     },
@@ -219,7 +219,7 @@
       "position": null
     },
     "DOGEUSDT:15M+1H": {
-      "last_processed_open_time": 1798886700000,
+      "last_processed_open_time": 1798887600000,
       "pending": null,
       "position": null
     },
@@ -235,7 +235,7 @@
     }
   },
   "meta": {
-    "updated_at_utc": "2027-01-02 11:02 UTC",
+    "updated_at_utc": "2027-01-02 11:17 UTC",
     "is_hourly": true,
     "last_hourly_utc_hour": "2027-01-02 11",
     "active_count": 2
