@@ -41,7 +41,7 @@
       "position": null
     },
     "ZECUSDT:15M+1H": {
-      "last_processed_open_time": 1798891200000,
+      "last_processed_open_time": 1798892100000,
       "pending": null,
       "position": null
     },
@@ -56,38 +56,9 @@
       "position": null
     },
     "HYPEUSDT:15M+1H": {
-      "last_processed_open_time": 1798891200000,
+      "last_processed_open_time": 1798892100000,
       "pending": null,
-      "position": {
-        "dir": 1,
-        "tier": "B-15M",
-        "target_source": "TREND:SWING_18H",
-        "wave_phase": "NONE",
-        "planned_rr": 2.53,
-        "entry_price": 67.89999999999999,
-        "init_sl": 67.56049999999999,
-        "cur_sl": 67.9355591875276,
-        "last_old_sl": 67.86632899855273,
-        "sl_move_count": 2,
-        "sl_changed_this_bar": false,
-        "init_tp": 68.76,
-        "cur_tp": 68.76,
-        "tp2_price": 68.76,
-        "tp_changed_this_bar": false,
-        "risk_dist": 0.339500000000001,
-        "qty": 122.72950417280285,
-        "notional": 8333.333333333312,
-        "isolated_margin": 166.66666666666623,
-        "risk_usd": 50.00000000000001,
-        "entry_time": "2027-01-02 10:45",
-        "entry_open_time": 1798886700000,
-        "bars_held": 5,
-        "mfe_r": 2.1502209131075163,
-        "best_px": 68.63,
-        "last_price": 68.3,
-        "unrealized_r": 1.18,
-        "trail_active": true
-      }
+      "position": null
     },
     "HYPEUSDT:1H+4H": {
       "last_processed_open_time": 1798887600000,
@@ -100,7 +71,7 @@
       "position": null
     },
     "ADAUSDT:15M+1H": {
-      "last_processed_open_time": 1798891200000,
+      "last_processed_open_time": 1798892100000,
       "pending": null,
       "position": null
     },
@@ -115,8 +86,23 @@
       "position": null
     },
     "NEARUSDT:15M+1H": {
-      "last_processed_open_time": 1798891200000,
-      "pending": null,
+      "last_processed_open_time": 1798892100000,
+      "pending": {
+        "dir": -1,
+        "tier": "B-15M",
+        "entry_price": 2.47225,
+        "stop_price": 2.4847675178964974,
+        "tp2_price": 2.413,
+        "planned_rr": 4.73,
+        "target_source": "TREND:HTF_SL",
+        "wave_phase": "NONE",
+        "placed_open_time": 1798892100000,
+        "placed_time": "2027-01-02 12:15",
+        "age_bars": 0,
+        "last_price": 2.469,
+        "distance_to_fill_pct": -0.13,
+        "expiry_remaining": 4
+      },
       "position": null
     },
     "NEARUSDT:1H+4H": {
@@ -130,7 +116,7 @@
       "position": null
     },
     "INJUSDT:15M+1H": {
-      "last_processed_open_time": 1798891200000,
+      "last_processed_open_time": 1798892100000,
       "pending": null,
       "position": null
     },
@@ -145,7 +131,7 @@
       "position": null
     },
     "SUIUSDT:15M+1H": {
-      "last_processed_open_time": 1798891200000,
+      "last_processed_open_time": 1798892100000,
       "pending": null,
       "position": {
         "dir": -1,
@@ -170,7 +156,7 @@
         "risk_usd": 50.00000000000001,
         "entry_time": "2027-01-02 10:45",
         "entry_open_time": 1798886700000,
-        "bars_held": 5,
+        "bars_held": 6,
         "mfe_r": 0.918133129303731,
         "best_px": 0.5204,
         "last_price": 0.522,
@@ -189,7 +175,7 @@
       "position": null
     },
     "WLDUSDT:15M+1H": {
-      "last_processed_open_time": 1798891200000,
+      "last_processed_open_time": 1798892100000,
       "pending": null,
       "position": null
     },
@@ -204,7 +190,7 @@
       "position": null
     },
     "KAITOUSDT:15M+1H": {
-      "last_processed_open_time": 1798891200000,
+      "last_processed_open_time": 1798892100000,
       "pending": null,
       "position": null
     },
@@ -219,7 +205,7 @@
       "position": null
     },
     "DOGEUSDT:15M+1H": {
-      "last_processed_open_time": 1798891200000,
+      "last_processed_open_time": 1798892100000,
       "pending": null,
       "position": null
     },
@@ -235,7 +221,7 @@
     }
   },
   "meta": {
-    "updated_at_utc": "2027-01-02 12:17 UTC",
+    "updated_at_utc": "2027-01-02 12:32 UTC",
     "is_hourly": true,
     "last_hourly_utc_hour": "2027-01-02 12",
     "active_count": 2
