@@ -41,7 +41,7 @@
       "position": null
     },
     "ZECUSDT:15M+1H": {
-      "last_processed_open_time": 1798855200000,
+      "last_processed_open_time": 1798856100000,
       "pending": null,
       "position": null
     },
@@ -56,7 +56,7 @@
       "position": null
     },
     "HYPEUSDT:15M+1H": {
-      "last_processed_open_time": 1798855200000,
+      "last_processed_open_time": 1798856100000,
       "pending": null,
       "position": null
     },
@@ -71,7 +71,7 @@
       "position": null
     },
     "ADAUSDT:15M+1H": {
-      "last_processed_open_time": 1798855200000,
+      "last_processed_open_time": 1798856100000,
       "pending": null,
       "position": null
     },
@@ -86,7 +86,7 @@
       "position": null
     },
     "NEARUSDT:15M+1H": {
-      "last_processed_open_time": 1798855200000,
+      "last_processed_open_time": 1798856100000,
       "pending": null,
       "position": null
     },
@@ -101,7 +101,7 @@
       "position": null
     },
     "INJUSDT:15M+1H": {
-      "last_processed_open_time": 1798855200000,
+      "last_processed_open_time": 1798856100000,
       "pending": null,
       "position": null
     },
@@ -116,7 +116,7 @@
       "position": null
     },
     "SUIUSDT:15M+1H": {
-      "last_processed_open_time": 1798855200000,
+      "last_processed_open_time": 1798856100000,
       "pending": null,
       "position": null
     },
@@ -131,7 +131,7 @@
       "position": null
     },
     "WLDUSDT:15M+1H": {
-      "last_processed_open_time": 1798855200000,
+      "last_processed_open_time": 1798856100000,
       "pending": null,
       "position": null
     },
@@ -146,7 +146,7 @@
       "position": null
     },
     "KAITOUSDT:15M+1H": {
-      "last_processed_open_time": 1798855200000,
+      "last_processed_open_time": 1798856100000,
       "pending": null,
       "position": null
     },
@@ -161,7 +161,7 @@
       "position": null
     },
     "DOGEUSDT:15M+1H": {
-      "last_processed_open_time": 1798855200000,
+      "last_processed_open_time": 1798856100000,
       "pending": null,
       "position": null
     },
@@ -177,7 +177,7 @@
     }
   },
   "meta": {
-    "updated_at_utc": "2027-01-02 02:17 UTC",
+    "updated_at_utc": "2027-01-02 02:32 UTC",
     "is_hourly": false,
     "last_hourly_utc_hour": "2027-01-02 02",
     "active_count": 0
