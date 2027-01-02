@@ -405,84 +405,193 @@ def build_interactive_tv_html(
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0e131d" />
 <title>TradingView MTF Signal Chart — 13 Coins · 15M/1H/4H Dynamic SL/TP</title>
 <style>
-  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  body {{ background: #131722; color: #d1d4dc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }}
-  .topbar {{ display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: #1e222d; border-bottom: 1px solid #2a2e39; flex-wrap: wrap; }}
-  .brand {{ font-weight: 700; color: #38bdf8; font-size: 13px; margin-right: 4px; }}
-  .btn {{ background: #2a2e39; color: #d1d4dc; border: 1px solid #363a45; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; cursor: pointer; }}
-  .btn:hover:not(:disabled) {{ background: #363a45; }}
-  .btn.active {{ background: #2962ff; border-color: #2962ff; color: #fff; font-weight: 600; }}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }}
+  :root {{
+    --bg-canvas: #0e131d;
+    --bg-panel: #161b26;
+    --bg-elev: #1e2536;
+    --border: #262e40;
+    --text: #d8dee9;
+    --muted: #8b95a7;
+    --accent: #38bdf8;
+    --blue: #2962ff;
+    --green: #00e676;
+    --red: #ff5252;
+    --amber: #f59e0b;
+  }}
+  html, body {{ height: 100%; height: 100dvh; background: var(--bg-canvas); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif; font-variant-numeric: tabular-nums; overflow: hidden; }}
+  body {{ display: flex; flex-direction: column; }}
+  /* Subtle custom scrollbars */
+  ::-webkit-scrollbar {{ width: 5px; height: 5px; }}
+  ::-webkit-scrollbar-track {{ background: transparent; }}
+  ::-webkit-scrollbar-thumb {{ background: #2c3548; border-radius: 99px; }}
+  ::-webkit-scrollbar-thumb:hover {{ background: #3b4760; }}
+
+  /* Topbar */
+  .topbar {{ display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: var(--bg-panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; flex-shrink: 0; }}
+  .tb-row {{ display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }}
+  .brand {{ font-weight: 800; color: var(--accent); font-size: 13px; letter-spacing: 0.2px; margin-right: 4px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }}
+  .brand-dot {{ width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(0,230,118,0.65); }}
+  .btn {{ background: var(--bg-elev); color: var(--text); border: 1px solid #303a4f; border-radius: 6px; padding: 4px 9px; font-size: 11.5px; cursor: pointer; white-space: nowrap; transition: background 0.14s, border-color 0.14s, color 0.14s; }}
+  .btn:hover:not(:disabled) {{ background: #283247; border-color: #3f4d69; }}
+  .btn.active {{ background: var(--blue); border-color: #4f7cff; color: #fff; font-weight: 600; box-shadow: 0 0 0 1px rgba(56,189,248,0.28); }}
   .btn.htf-on {{ background: #0e7490; border-color: #22d3ee; color: #ecfeff; font-weight: 600; }}
   .btn:disabled {{ opacity: 0.35; cursor: not-allowed; }}
-  .sep {{ width: 1px; height: 18px; background: #363a45; margin: 0 3px; }}
-  .tf-panel {{ display: flex; flex-direction: column; gap: 2px; background: #181c27; border-bottom: 1px solid #2a2e39; padding: 4px 12px; }}
-  .tf-row {{ display: flex; align-items: center; gap: 10px; padding: 2px 6px; border-radius: 4px; font-size: 11.5px; color: #94a3b8; cursor: pointer; border: 1px solid transparent; }}
-  .tf-row:hover {{ background: #222736; }}
-  .tf-row.row-active {{ background: #1f2937; border-color: #38bdf8; color: #f1f5f9; }}
+  .sep {{ width: 1px; height: 18px; background: var(--border); margin: 0 2px; flex-shrink: 0; }}
+
+  /* Timeframe panel */
+  .tf-mob-summary {{ display: none; }}
+  .tf-panel {{ display: flex; flex-direction: column; gap: 2px; background: #121722; border-bottom: 1px solid var(--border); padding: 4px 12px; flex-shrink: 0; }}
+  .tf-row {{ display: flex; align-items: center; gap: 10px; padding: 3px 8px; border-radius: 6px; font-size: 11.5px; color: #94a3b8; cursor: pointer; border: 1px solid transparent; transition: background 0.12s; }}
+  .tf-row:hover {{ background: #1d2433; }}
+  .tf-row.row-active {{ background: #1a2436; border-color: rgba(56,189,248,0.55); color: #f1f5f9; }}
   .tf-row.row-disabled {{ opacity: 0.38; cursor: not-allowed; }}
-  .tf-pill {{ display: inline-block; min-width: 60px; text-align: center; padding: 1px 6px; border-radius: 3px; font-weight: 700; font-size: 10.5px; }}
-  .p-4h {{ background: #083344; color: #22d3ee; border: 1px solid #0891b2; }}
-  .p-1h {{ background: #451a03; color: #fbbf24; border: 1px solid #d97706; }}
-  .p-15m {{ background: #3b0764; color: #d8b4fe; border: 1px solid #9333ea; }}
-  .tf-role {{ min-width: 72px; font-weight: 600; }}
+  .tf-pill {{ display: inline-flex; align-items: center; justify-content: center; min-width: 44px; padding: 1px 7px; border-radius: 4px; font-weight: 700; font-size: 10.5px; letter-spacing: 0.2px; white-space: nowrap; }}
+  .p-4h {{ background: rgba(8,51,68,0.9); color: #22d3ee; border: 1px solid #0891b2; }}
+  .p-1h {{ background: rgba(69,26,3,0.9); color: #fbbf24; border: 1px solid #d97706; }}
+  .p-15m {{ background: rgba(59,7,100,0.9); color: #d8b4fe; border: 1px solid #9333ea; }}
+  .tf-role {{ min-width: 68px; font-weight: 600; }}
   .tf-htf {{ min-width: 155px; color: #cbd5e1; }}
-  .tf-stat {{ min-width: 110px; }}
+  .tf-stat {{ min-width: 108px; }}
   .tf-live {{ color: #fde047; font-weight: 700; }}
   .legend {{ margin-left: auto; font-size: 11px; display: flex; gap: 10px; align-items: center; color: #94a3b8; }}
-  .g {{ color: #00e676; font-weight: 700; }}
-  .r {{ color: #ff5252; font-weight: 700; }}
+  .g {{ color: var(--green); font-weight: 700; }}
+  .r {{ color: var(--red); font-weight: 700; }}
   .c {{ color: #22d3ee; font-weight: 700; }}
-  .a {{ color: #f59e0b; font-weight: 700; }}
-  .main {{ flex: 1; display: flex; min-height: 0; }}
-  .chart-wrap {{ flex: 1; position: relative; min-width: 0; }}
-  canvas {{ display: block; width: 100%; height: 100%; cursor: crosshair; }}
-  .hud {{ position: absolute; top: 8px; left: 10px; pointer-events: none; font-size: 11.5px; line-height: 1.5; background: rgba(19,23,34,0.88); padding: 5px 9px; border-radius: 4px; border: 1px solid #2a2e39; }}
-  .tooltip {{ position: absolute; display: none; pointer-events: none; background: rgba(30,34,45,0.97); border: 1px solid #434651; border-radius: 6px; padding: 9px 11px; font-size: 12px; line-height: 1.45; z-index: 20; min-width: 245px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }}
-  .sidebar {{ width: 305px; background: #1e222d; border-left: 1px solid #2a2e39; display: flex; flex-direction: column; }}
-  .sb-head {{ padding: 8px 10px; font-size: 12px; font-weight: 700; border-bottom: 1px solid #2a2e39; color: #e2e8f0; display: flex; justify-content: space-between; align-items: center; }}
-  .sb-list {{ flex: 1; overflow-y: auto; }}
-  .t-item {{ padding: 7px 10px; border-bottom: 1px solid #262b36; font-size: 11.5px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }}
-  .t-item:hover {{ background: #262b36; }}
-  .t-sub {{ color: #848e9c; font-size: 10.5px; margin-top: 2px; }}
-  .bottom-dock {{ background: #181c27; border-top: 1px solid #2a2e39; display: flex; flex-direction: column; flex-shrink: 0; }}
-  .bd-head {{ display: flex; align-items: center; gap: 10px; padding: 5px 12px; background: #1e222d; border-bottom: 1px solid #2a2e39; font-size: 12px; }}
-  .bd-title {{ font-weight: 700; color: #e2e8f0; }}
-  .bd-counts {{ color: #94a3b8; font-size: 11.5px; }}
-  .bd-actions {{ margin-left: auto; display: flex; gap: 4px; }}
-  .bd-body {{ max-height: 165px; overflow-y: auto; }}
+  .a {{ color: var(--amber); font-weight: 700; }}
+
+  /* Main layout */
+  .main {{ flex: 1; display: flex; min-height: 0; position: relative; }}
+  .chart-wrap {{ flex: 1; position: relative; min-width: 0; min-height: 0; touch-action: none; }}
+  canvas {{ display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }}
+  .hud {{ position: absolute; top: 8px; left: 10px; right: 72px; pointer-events: none; font-size: 11.5px; line-height: 1.5; background: rgba(14,19,29,0.86); backdrop-filter: blur(6px); padding: 5px 9px; border-radius: 6px; border: 1px solid var(--border); display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; width: fit-content; max-width: calc(100% - 76px); }}
+  .mob-live-bar {{ display: none; }}
+  .tooltip {{ position: absolute; display: none; pointer-events: none; background: rgba(22,27,38,0.97); backdrop-filter: blur(8px); border: 1px solid #3c4861; border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.55; z-index: 30; min-width: 245px; max-width: calc(100vw - 24px); box-shadow: 0 12px 32px rgba(0,0,0,0.55); }}
+  .tooltip.pinned {{ pointer-events: auto; border-color: var(--accent); }}
+  .tip-head {{ display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }}
+  .tip-close {{ display: none; background: #263044; color: #cbd5e1; border: none; border-radius: 5px; width: 22px; height: 22px; font-size: 12px; cursor: pointer; align-items: center; justify-content: center; }}
+  .tooltip.pinned .tip-close {{ display: inline-flex; }}
+  .tip-jump {{ margin-top: 7px; width: 100%; background: #0e7490; color: #ecfeff; border: 1px solid #22d3ee; border-radius: 6px; padding: 5px 8px; font-size: 11.5px; font-weight: 600; cursor: pointer; }}
+
+  /* Sidebar */
+  .sidebar {{ width: 310px; background: var(--bg-panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }}
+  .sb-head {{ padding: 9px 11px; font-size: 12px; font-weight: 700; border-bottom: 1px solid var(--border); color: #e2e8f0; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }}
+  .sb-list {{ flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }}
+  .t-item {{ padding: 8px 11px; border-bottom: 1px solid #202736; font-size: 11.5px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; transition: background 0.12s; }}
+  .t-item:hover {{ background: #1f2738; }}
+  .t-sub {{ color: var(--muted); font-size: 10.5px; margin-top: 2px; }}
+
+  /* Bottom dock (Desktop table + Mobile cards) */
+  .bottom-dock {{ background: #121722; border-top: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }}
+  .bd-head {{ display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--bg-panel); border-bottom: 1px solid var(--border); font-size: 12px; flex-shrink: 0; }}
+  .bd-title {{ font-weight: 700; color: #e2e8f0; white-space: nowrap; }}
+  .bd-counts {{ color: #94a3b8; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+  .bd-actions {{ margin-left: auto; display: flex; gap: 4px; flex-shrink: 0; }}
+  .bd-body {{ max-height: 170px; overflow: auto; -webkit-overflow-scrolling: touch; }}
   .bottom-dock.collapsed .bd-body {{ display: none; }}
   .bd-table {{ width: 100%; border-collapse: collapse; font-size: 11.5px; }}
-  .bd-table th {{ position: sticky; top: 0; background: #181c27; color: #848e9c; font-weight: 600; text-align: left; padding: 5px 10px; border-bottom: 1px solid #2a2e39; white-space: nowrap; }}
-  .bd-table td {{ padding: 5px 10px; border-bottom: 1px solid #222736; white-space: nowrap; }}
-  .bd-row {{ cursor: pointer; }}
-  .bd-row:hover {{ background: #222736; }}
-  .bd-row.bd-current {{ background: #172536; box-shadow: inset 3px 0 0 #38bdf8; }}
-  .bd-badge-open {{ display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10.5px; font-weight: 700; background: #064e3b; color: #34d399; border: 1px solid #10b981; }}
-  .bd-badge-pend {{ display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10.5px; font-weight: 700; background: #422006; color: #fde047; border: 1px solid #ca8a04; }}
-  .bd-empty {{ padding: 12px; color: #64748b; font-size: 12px; text-align: center; }}
+  .bd-table th {{ position: sticky; top: 0; background: #121722; color: var(--muted); font-weight: 600; text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }}
+  .bd-table td {{ padding: 6px 10px; border-bottom: 1px solid #1e2535; white-space: nowrap; }}
+  .bd-row {{ cursor: pointer; transition: background 0.12s; }}
+  .bd-row:hover {{ background: #1e2738; }}
+  .bd-row.bd-current {{ background: #172536; box-shadow: inset 3px 0 0 var(--accent); }}
+  .bd-cards {{ display: none; }}
+  .bd-badge-open {{ display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 700; background: #064e3b; color: #34d399; border: 1px solid #10b981; }}
+  .bd-badge-pend {{ display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 700; background: #422006; color: #fde047; border: 1px solid #ca8a04; }}
+  .bd-empty {{ padding: 18px 12px; color: #64748b; font-size: 12px; text-align: center; }}
+
+  /* Mobile bottom navigation bar */
+  .mob-nav {{ display: none; }}
+
+  /* ========= Mobile Responsive Layout (<= 900px) ========= */
+  @media (max-width: 900px) {{
+    .topbar {{ padding: 6px 8px; gap: 5px; flex-direction: column; align-items: stretch; }}
+    .tb-row {{ flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 1px; gap: 5px; }}
+    .tb-row::-webkit-scrollbar {{ display: none; }}
+    .brand {{ font-size: 12px; padding-right: 4px; }}
+    .btn {{ padding: 5px 10px; font-size: 12px; min-height: 30px; border-radius: 7px; }}
+    .sep {{ height: 16px; }}
+    .legend {{ display: none; }}
+
+    /* Collapsible compact TF summary bar on mobile */
+    .tf-mob-summary {{ display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: #121722; border-bottom: 1px solid var(--border); font-size: 11.5px; color: #cbd5e1; cursor: pointer; flex-shrink: 0; }}
+    .tf-mob-summary .tf-mob-chev {{ margin-left: auto; color: var(--accent); font-size: 11px; font-weight: 600; white-space: nowrap; }}
+    .tf-panel {{ display: none; padding: 5px 8px; gap: 4px; }}
+    .tf-panel.mob-open {{ display: flex; }}
+    .tf-row {{ flex-wrap: wrap; gap: 6px; padding: 7px 8px; font-size: 11.5px; background: #171d2a; }}
+    .tf-htf, .tf-stat, .tf-role {{ min-width: 0; }}
+
+    /* Tabbed mobile views */
+    .main {{ flex: 1; min-height: 0; overflow: hidden; }}
+    body[data-mob-tab="chart"] .chart-wrap {{ display: block; width: 100%; height: 100%; }}
+    body[data-mob-tab="chart"] .sidebar {{ display: none; }}
+    body[data-mob-tab="chart"] .bottom-dock {{ display: none; }}
+
+    body[data-mob-tab="signals"] .chart-wrap {{ display: none; }}
+    body[data-mob-tab="signals"] .sidebar {{ display: flex; width: 100%; height: 100%; border-left: none; }}
+    body[data-mob-tab="signals"] .bottom-dock {{ display: none; }}
+
+    body[data-mob-tab="positions"] .main {{ display: none; }}
+    body[data-mob-tab="positions"] .bottom-dock {{ display: flex; flex: 1; min-height: 0; border-top: none; }}
+    body[data-mob-tab="positions"] .bd-body {{ flex: 1; max-height: none; display: block !important; padding: 8px; }}
+    body[data-mob-tab="positions"] #bd-toggle {{ display: none; }}
+
+    .hud {{ top: 6px; left: 6px; right: 60px; max-width: calc(100% - 66px); font-size: 10.5px; padding: 4px 7px; gap: 4px; }}
+    .mob-live-bar {{ display: flex; align-items: center; justify-content: space-between; position: absolute; left: 8px; right: 64px; bottom: 28px; background: rgba(22,27,38,0.92); backdrop-filter: blur(8px); border: 1px solid #303c52; border-radius: 8px; padding: 5px 10px; font-size: 11px; color: #e2e8f0; z-index: 12; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.4); }}
+    .mob-live-bar.empty {{ opacity: 0.72; }}
+
+    /* Card layout for positions on mobile */
+    .bd-table {{ display: none; }}
+    .bd-cards {{ display: flex; flex-direction: column; gap: 8px; }}
+    .bd-card {{ background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; cursor: pointer; }}
+    .bd-card.bd-current {{ border-color: var(--accent); background: #162336; }}
+    .bdc-top {{ display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }}
+    .bdc-sym {{ font-size: 14px; font-weight: 800; color: #f8fafc; }}
+    .bdc-dir {{ font-size: 12px; font-weight: 700; margin-left: auto; }}
+    .bdc-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 5px 10px; font-size: 11.5px; }}
+    .bdc-lbl {{ color: var(--muted); font-size: 10.5px; }}
+    .bdc-foot {{ margin-top: 6px; padding-top: 6px; border-top: 1px dashed #263044; display: flex; justify-content: space-between; font-size: 11.5px; color: #cbd5e1; }}
+
+    .bd-head {{ padding: 8px 10px; flex-wrap: wrap; gap: 6px; }}
+    .bd-counts {{ order: 3; width: 100%; font-size: 11px; }}
+    .t-item {{ padding: 10px 12px; font-size: 12.5px; }}
+    .t-sub {{ font-size: 11px; }}
+
+    /* Bottom tab navigation bar */
+    .mob-nav {{ display: grid; grid-template-columns: repeat(3, 1fr); background: #141925; border-top: 1px solid var(--border); padding: 4px 6px max(6px, env(safe-area-inset-bottom)); gap: 4px; flex-shrink: 0; z-index: 40; }}
+    .mob-tab {{ background: transparent; border: none; color: var(--muted); border-radius: 8px; padding: 6px 4px; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }}
+    .mob-tab.active {{ background: rgba(41,98,255,0.18); color: #60a5fa; }}
+    .mob-badge {{ display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 99px; font-size: 10px; font-weight: 700; background: #263044; color: #cbd5e1; }}
+    .mob-tab.active .mob-badge {{ background: var(--blue); color: #fff; }}
+    .mob-badge.has-open {{ background: #059669; color: #ecfdf5; }}
+  }}
 </style>
 </head>
-<body>
+<body data-mob-tab="chart">
 <div class="topbar">
-  <span class="brand">TV MTF Signals · 50x</span>
-  <div id="sym-btns" style="display:flex;gap:4px;flex-wrap:wrap;"></div>
-  <div class="sep"></div>
-  <div id="tf-btns" style="display:flex;gap:4px;" title="周期切换：15M=15M+1H / 1H=1H+4H / 4H=4H+1D"></div>
-  <div class="sep"></div>
-  <div id="rng-btns" style="display:flex;gap:4px;">
-    <button class="btn" data-bars="168">Short</button>
-    <button class="btn active" data-bars="360">Mid</button>
-    <button class="btn" data-bars="720">Long</button>
-    <button class="btn" data-bars="2000">2000</button>
-    <button class="btn" data-bars="99999">ALL</button>
+  <div class="tb-row tb-syms">
+    <span class="brand"><span class="brand-dot"></span>TV MTF · 50x</span>
+    <div id="sym-btns" style="display:flex;gap:4px;"></div>
   </div>
-  <div class="sep"></div>
-  <button class="btn active" id="toggle-boxes">SL/TP</button>
-  <button class="btn active" id="toggle-lvls">PDH/Asia</button>
-  <button class="btn htf-on" id="toggle-htf">HTF大级别</button>
+  <div class="tb-row tb-tools">
+    <div id="tf-btns" style="display:flex;gap:4px;" title="周期切换：15M=15M+1H / 1H=1H+4H / 4H=4H+1D"></div>
+    <div class="sep"></div>
+    <div id="rng-btns" style="display:flex;gap:4px;">
+      <button class="btn" data-bars="168">Short</button>
+      <button class="btn active" data-bars="360">Mid</button>
+      <button class="btn" data-bars="720">Long</button>
+      <button class="btn" data-bars="2000">2000</button>
+      <button class="btn" data-bars="99999">ALL</button>
+    </div>
+    <div class="sep"></div>
+    <button class="btn active" id="toggle-boxes">SL/TP</button>
+    <button class="btn active" id="toggle-lvls">PDH/Asia</button>
+    <button class="btn htf-on" id="toggle-htf">HTF大级别</button>
+  </div>
   <div class="legend">
     <span><span class="g">▲</span>多</span>
     <span><span class="r">▼</span>空</span>
@@ -492,12 +601,18 @@ def build_interactive_tv_html(
     <span><span class="a">[1H]</span>1H+4H</span>
   </div>
 </div>
+<!-- Compact mobile timeframe summary toggle -->
+<div class="tf-mob-summary" id="tf-mob-summary">
+  <span id="tf-mob-text">加载中...</span>
+  <span class="tf-mob-chev" id="tf-mob-chev">展开周期 ▾</span>
+</div>
 <!-- Each timeframe rendered on its OWN dedicated row! -->
 <div class="tf-panel" id="tf-panel"></div>
 <div class="main">
   <div class="chart-wrap">
     <canvas id="cv"></canvas>
     <div class="hud" id="hud"></div>
+    <div class="mob-live-bar empty" id="mob-live-bar"><span>当前暂无活跃持仓/挂单</span><span style="color:var(--accent)">查看 ▸</span></div>
     <div class="tooltip" id="tip"></div>
   </div>
   <div class="sidebar">
@@ -517,6 +632,11 @@ def build_interactive_tv_html(
   </div>
   <div class="bd-body" id="bd-body"></div>
 </div>
+<nav class="mob-nav" id="mob-nav">
+  <button class="mob-tab active" data-tab="chart">📈 图表</button>
+  <button class="mob-tab" data-tab="signals">📋 信号 <span class="mob-badge" id="mob-sig-badge">0</span></button>
+  <button class="mob-tab" data-tab="positions">📌 持仓 <span class="mob-badge" id="mob-pos-badge">0</span></button>
+</nav>
 
 <script>
 const DATA = {data_json};
@@ -539,6 +659,69 @@ let bdScope = 'all';
 let isDrag = false, dragX = 0, dragStart = 0, downX = 0, downY = 0;
 let mouseX = -1, mouseY = -1;
 let hitTrades = [];
+let pinnedTip = false;
+let mobTab = 'chart';
+let touchPan = false, touchStartX = 0, touchStartBar = 0, touchDownX = 0, touchDownY = 0;
+let pinchActive = false, pinchDist = 0, pinchViewCount = 0, pinchCenterRatio = 0.5, pinchAnchorBar = 0;
+
+function isMobile() {{
+  return window.innerWidth <= 900;
+}}
+
+function setMobileTab(tab) {{
+  mobTab = tab;
+  document.body.setAttribute('data-mob-tab', tab);
+  document.querySelectorAll('#mob-nav .mob-tab').forEach(b => {{
+    b.classList.toggle('active', b.dataset.tab === tab);
+  }});
+  if (tab === 'chart') {{
+    setTimeout(resize, 16);
+  }}
+}}
+
+function hidePinnedTip() {{
+  pinnedTip = false;
+  tip.classList.remove('pinned');
+  tip.style.display = 'none';
+}}
+
+function showTradeTooltip(best, anchorX, anchorY, pin = false) {{
+  const W = cv.parentElement.clientWidth, H = cv.parentElement.clientHeight;
+  const wc = best.pnl > 0 ? 'g' : 'r';
+  const slPct = (best.sl_pct != null) ? best.sl_pct : dirPct(best.sl, best.entry, best.dir);
+  const tpPct = (best.tp_pct != null) ? best.tp_pct : dirPct(best.tp2, best.entry, best.dir);
+  const movePct = (best.pct != null) ? best.pct : dirPct(best.exit, best.entry, best.dir);
+  const jumpBtn = (pin && best.tf && best.tf !== curTF)
+    ? `<button class="tip-jump" id="tip-jump-btn">切换到 [${{TF_SHORT[best.tf] || best.tf}}] 查看 →</button>`
+    : '';
+  tip.innerHTML = `<div class="tip-head"><span class="tf-pill ${{pillCls(best.tf)}}">${{best.tf}} · ${{best.role || ''}}</span><button class="tip-close" id="tip-close-btn" aria-label="关闭">✕</button></div>`
+    + `<b class="${{best.dir>0?'g':'r'}}">${{best.dir>0?'▲ LONG':'▼ SHORT'}}</b> · ${{best.trig}} (${{best.phase}})<br>`
+    + `目标形态: <b>${{best.src}}</b> · 动态R:R: <b>${{best.rr.toFixed(2)}}R</b><br>`
+    + `入场: <b>${{fmtPx(best.entry)}}</b> (${{best.et.slice(0,16)}})<br>`
+    + `止损: <b>${{fmtPx(best.sl)}} (${{fmtPct(slPct, 2)}})</b> &nbsp; 止盈: <b>${{fmtPx(best.tp2)}} (${{fmtPct(tpPct, 2)}})</b><br>`
+    + `出场: <b>${{fmtPx(best.exit)}}</b> (${{best.reason}})<br>`
+    + `入场→出场价差: <b class="${{wc}}">${{fmtPct(movePct, 2)}}</b><br>`
+    + `结果: <b class="${{wc}}">${{best.pnl>0?'+':'−'}} ${{best.r>=0?'+':''}}${{best.r.toFixed(2)}}R (${{best.pnl>=0?'+':''}}$${{best.pnl.toFixed(1)}})</b>`
+    + jumpBtn;
+  tip.style.display = 'block';
+  tip.classList.toggle('pinned', pin);
+  pinnedTip = pin;
+  const tw = tip.offsetWidth || 255;
+  const th = tip.offsetHeight || 175;
+  if (isMobile()) {{
+    tip.style.left = Math.max(8, Math.min(W - tw - 8, (W - tw) / 2)) + 'px';
+    tip.style.top = Math.max(44, Math.min(H - th - 68, anchorY - th * 0.5)) + 'px';
+  }} else {{
+    tip.style.left = Math.max(8, Math.min(W - tw - 8, anchorX + 14)) + 'px';
+    tip.style.top = Math.max(12, Math.min(H - th - 12, anchorY - th * 0.55)) + 'px';
+  }}
+  if (pin) {{
+    const closeBtn = document.getElementById('tip-close-btn');
+    if (closeBtn) closeBtn.onclick = (ev) => {{ ev.stopPropagation(); hidePinnedTip(); }};
+    const jBtn = document.getElementById('tip-jump-btn');
+    if (jBtn) jBtn.onclick = (ev) => {{ ev.stopPropagation(); hidePinnedTip(); selectTF(best.tf, best.et); }};
+  }}
+}}
 
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
@@ -648,6 +831,7 @@ async function selectSymbolAndTF(sym, tf) {{
   }}
   selectTF(tf);
   setRange(Math.min(selectedBars, 200));
+  if (isMobile()) setMobileTab('chart');
   draw();
 }}
 
@@ -693,11 +877,60 @@ function renderBottomDock() {{
   const updTxt = DATA.updated_at_utc ? ` · 更新: ${{DATA.updated_at_utc}}` : '';
   countsEl.textContent = `🔥 持仓 ${{openCnt}} · ⏳ 挂单信号 ${{pendCnt}}${{updTxt}}`;
 
+  // Update mobile bottom-nav badge & floating live bar
+  const posBadge = document.getElementById('mob-pos-badge');
+  if (posBadge) {{
+    posBadge.textContent = String(allItems.length);
+    posBadge.classList.toggle('has-open', openCnt > 0);
+  }}
+  const liveBar = document.getElementById('mob-live-bar');
+  if (liveBar) {{
+    if (allItems.length) {{
+      liveBar.classList.remove('empty');
+      liveBar.innerHTML = `<span>🔥 持仓 <b>${{openCnt}}</b> · ⏳ 挂单 <b>${{pendCnt}}</b></span><span style="color:#38bdf8;font-weight:700">查看详情 ▸</span>`;
+    }} else {{
+      liveBar.classList.add('empty');
+      liveBar.innerHTML = `<span>当前全市场空仓 · 无活跃挂单</span><span style="color:#38bdf8">持仓 ▸</span>`;
+    }}
+  }}
+
   const shown = bdScope === 'cur' ? allItems.filter(x => x.sym === curSym) : allItems;
   if (!shown.length) {{
     bodyEl.innerHTML = `<div class="bd-empty">${{bdScope === 'cur' ? `当前币种 ${{curSym}} 暂无活跃持仓或挂单信号` : '当前全部 13 个币种暂无活跃持仓或挂单信号'}}</div>`;
     return;
   }}
+
+  const cardsHtml = shown.map(item => {{
+    const isCur = item.sym === curSym && item.tf === curTF;
+    const badge = item.isOpen ? '<span class="bd-badge-open">🔥 持仓</span>' : '<span class="bd-badge-pend">⏳ 挂单</span>';
+    const dc = item.dir > 0 ? 'g' : 'r';
+    const dirTxt = item.dir > 0 ? '▲ LONG' : '▼ SHORT';
+    const slPct = (item.sl_pct != null) ? item.sl_pct : dirPct(item.sl, item.entry, item.dir);
+    const tpPct = (item.tp_pct != null) ? item.tp_pct : dirPct(item.tp2, item.entry, item.dir);
+    const lastStr = item.lastPx != null ? fmtPx(item.lastPx) : '—';
+    let metricHtml = '';
+    if (item.isOpen) {{
+      const ur = item.unrealized_r != null ? item.unrealized_r : 0;
+      const fp = item.float_pct != null ? item.float_pct : (item.lastPx != null ? dirPct(item.lastPx, item.entry, item.dir) : 0);
+      const mc = ur >= 0 ? 'g' : 'r';
+      const mvTag = item.sl_moved ? ' ⚡SL已移' : '';
+      metricHtml = `<b class="${{mc}}">浮盈 ${{ur >= 0 ? '+' : ''}}${{ur.toFixed(2)}}R (${{fmtPct(fp, 2)}})${{mvTag}}</b>`;
+    }} else {{
+      const distTxt = item.dist_pct != null ? ` · 距现 ${{fmtPct(item.dist_pct, 2)}}` : '';
+      metricHtml = `<b style="color:#fde047">${{item.rr.toFixed(2)}}R</b>${{distTxt}}`;
+    }}
+    const srcTxt = String(item.src || '').replace(/^OPEN:/, '');
+    return `<div class="bd-card${{isCur ? ' bd-current' : ''}}" data-sym="${{item.sym}}" data-tf="${{item.tf}}">`
+      + `<div class="bdc-top">${{badge}}<span class="bdc-sym">${{item.sym.replace('USDT', '')}}</span><span class="tf-pill ${{pillCls(item.tf)}}">${{TF_SHORT[item.tf]}}</span><span class="bdc-dir ${{dc}}">${{dirTxt}}</span></div>`
+      + `<div class="bdc-grid">`
+      + `<div><div class="bdc-lbl">入场 / 现价</div><b>${{fmtPx(item.entry)}}</b> <span style="color:#94a3b8">/ ${{lastStr}}</span></div>`
+      + `<div><div class="bdc-lbl">止损 (SL)</div>${{fmtPx(item.sl)}} <span class="${{slPct >= 0 ? 'g' : 'r'}}">(${{fmtPct(slPct, 2)}})</span></div>`
+      + `<div><div class="bdc-lbl">动态止盈 (TP)</div>${{fmtPx(item.tp2)}} <span class="g">(${{fmtPct(tpPct, 2)}})</span></div>`
+      + `<div><div class="bdc-lbl">形态</div><span style="color:#cbd5e1">${{srcTxt}}</span></div>`
+      + `</div>`
+      + `<div class="bdc-foot"><span>${{metricHtml}}</span><span style="color:#38bdf8">点击查看 K 线 →</span></div>`
+      + `</div>`;
+  }}).join('');
 
   const rowsHtml = shown.map(item => {{
     const isCur = item.sym === curSym && item.tf === curTF;
@@ -736,21 +969,28 @@ function renderBottomDock() {{
 
   bodyEl.innerHTML = `<table class="bd-table"><thead><tr>`
     + `<th>状态</th><th>币种</th><th>周期</th><th>方向</th><th>入场 / 现价</th><th>止损 (SL)</th><th>动态止盈 (TP)</th><th>浮盈 / 计划R:R</th><th>形态 / 级别</th>`
-    + `</tr></thead><tbody>${{rowsHtml}}</tbody></table>`;
+    + `</tr></thead><tbody>${{rowsHtml}}</tbody></table>`
+    + `<div class="bd-cards">${{cardsHtml}}</div>`;
 
-  bodyEl.querySelectorAll('.bd-row').forEach(tr => {{
-    tr.onclick = () => selectSymbolAndTF(tr.dataset.sym, tr.dataset.tf);
+  bodyEl.querySelectorAll('.bd-row, .bd-card').forEach(el => {{
+    el.onclick = () => selectSymbolAndTF(el.dataset.sym, el.dataset.tf);
   }});
 }}
 
 function renderTfPanel() {{
   const panel = document.getElementById('tf-panel');
+  const mobText = document.getElementById('tf-mob-text');
   panel.innerHTML = '';
   if (!LOADED_SYMS[curSym]) {{
     panel.innerHTML = `<div class="tf-row"><span>⏳ 正在加载 ${{curSym}} 多周期历史数据...</span></div>`;
+    if (mobText) mobText.textContent = `⏳ 正在加载 ${{curSym}}...`;
     return;
   }}
   const avail = DATA.symbols[curSym].timeframes;
+  if (mobText && avail[curTF]) {{
+    const curLv = avail[curTF].levels || {{}};
+    mobText.innerHTML = `<span class="tf-pill ${{pillCls(curTF)}}">${{TF_SHORT[curTF]}} (${{curTF}})</span> <b>${{curSym.replace('USDT','')}}</b> · 大级别 <b>${{curLv.dow || '-'}} | ${{curLv.wave_phase || '-'}}</b>`;
+  }}
   ALL_TFS.forEach(tf => {{
     const row = document.createElement('div');
     const tObj = avail[tf];
@@ -830,6 +1070,21 @@ function initControls() {{
     document.getElementById('bd-toggle').textContent = isCollapsed ? '展开 ▴' : '收起 ▾';
     resize();
   }};
+  const tfMobSum = document.getElementById('tf-mob-summary');
+  if (tfMobSum) {{
+    tfMobSum.onclick = () => {{
+      const panel = document.getElementById('tf-panel');
+      const isOpen = panel.classList.toggle('mob-open');
+      const chev = document.getElementById('tf-mob-chev');
+      if (chev) chev.textContent = isOpen ? '收起周期 ▴' : '展开周期 ▾';
+      resize();
+    }};
+  }}
+  const mobLive = document.getElementById('mob-live-bar');
+  if (mobLive) mobLive.onclick = () => setMobileTab('positions');
+  document.querySelectorAll('#mob-nav .mob-tab').forEach(b => {{
+    b.onclick = () => setMobileTab(b.dataset.tab);
+  }});
   renderTfButtons();
   renderTfPanel();
   renderBottomDock();
@@ -852,6 +1107,8 @@ function buildSidebar() {{
   const wins = trs.filter(t => t.pnl > 0).length;
   document.getElementById('sb-title').innerHTML = `<span class="tf-pill ${{pillCls(curTF)}}">${{TF_SHORT[curTF]}} (${{curTF}})</span> ${{curSym.replace('USDT','')}}`;
   document.getElementById('sb-stat').textContent = `${{trs.length}}笔 · WR ${{trs.length ? (wins/trs.length*100).toFixed(0) : 0}}%`;
+  const sigBadge = document.getElementById('mob-sig-badge');
+  if (sigBadge) sigBadge.textContent = String(trs.length);
 
   const allLive = [];
   (d.htf_pending || []).forEach(p => allLive.push({{...p, isHTF: true}}));
@@ -869,6 +1126,7 @@ function buildSidebar() {{
         selectTF(p.tf);
       }}
       setRange(168);
+      if (isMobile()) setMobileTab('chart');
       draw();
     }};
     list.appendChild(div);
@@ -886,6 +1144,7 @@ function buildSidebar() {{
       const n = d.candles.length;
       viewCount = Math.min(200, n);
       viewStart = Math.max(0, Math.min(n - viewCount, t.ei - Math.floor(viewCount * 0.45)));
+      if (isMobile()) setMobileTab('chart');
       draw();
     }};
     list.appendChild(div);
@@ -916,12 +1175,13 @@ function draw() {{
   const cnt = Math.max(15, Math.min(viewCount, n - i0));
   const i1 = i0 + cnt;
 
-  const padR = 78, padB = 26, padT = 16, padL = 6;
+  const compact = W < 560;
+  const padR = compact ? 58 : 78, padB = 24, padT = 16, padL = 4;
   const chartW = W - padL - padR;
-  const volH = Math.floor((H - padT - padB) * 0.15);
+  const volH = Math.floor((H - padT - padB) * 0.14);
   const priceH = H - padT - padB - volH - 6;
 
-  ctx.fillStyle = '#131722';
+  ctx.fillStyle = '#0e131d';
   ctx.fillRect(0, 0, W, H);
 
   let pMin = Infinity, pMax = -Infinity, vMax = 0;
@@ -940,20 +1200,21 @@ function draw() {{
   const bw = Math.max(1, (chartW / cnt) * 0.68);
   const curShort = TF_SHORT[curTF] || curTF;
 
-  ctx.strokeStyle = '#1e222d'; ctx.lineWidth = 1;
-  for (let k = 0; k <= 6; k++) {{
-    const y = padT + (k / 6) * priceH;
+  ctx.strokeStyle = '#19202f'; ctx.lineWidth = 1;
+  const yTicks = compact ? 5 : 6;
+  for (let k = 0; k <= yTicks; k++) {{
+    const y = padT + (k / yTicks) * priceH;
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-    const pv = pMax - (k / 6) * (pMax - pMin);
-    ctx.fillStyle = '#787b86'; ctx.font = '11px sans-serif';
-    ctx.fillText(fmtPx(pv), W - padR + 6, y + 4);
+    const pv = pMax - (k / yTicks) * (pMax - pMin);
+    ctx.fillStyle = '#7e899e'; ctx.font = compact ? '10px sans-serif' : '11px sans-serif';
+    ctx.fillText(fmtPx(pv), W - padR + 5, y + 3.5);
   }}
-  const tStep = Math.max(1, Math.floor(cnt / 8));
+  const tStep = Math.max(1, Math.floor(cnt / (compact ? 4 : 8)));
   for (let i = i0; i < i1; i += tStep) {{
     const x = xOf(i);
     ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
-    ctx.fillStyle = '#787b86'; ctx.font = '11px sans-serif';
-    ctx.fillText(candles[i][0].slice(5, curTF === "4H+1D" ? 10 : 16), x - 28, H - 8);
+    ctx.fillStyle = '#7e899e'; ctx.font = compact ? '9.5px sans-serif' : '11px sans-serif';
+    ctx.fillText(candles[i][0].slice(5, (curTF === "4H+1D" || compact) ? 10 : 16), x - (compact ? 18 : 28), H - 7);
   }}
 
   if (showLvls && d.levels) {{
@@ -1122,27 +1383,22 @@ function draw() {{
       if (md < bd) {{ bd = md; best = h.t; }}
     }});
     if (best) {{
-      const wc = best.pnl > 0 ? 'g' : 'r';
-      const slPct = (best.sl_pct != null) ? best.sl_pct : dirPct(best.sl, best.entry, best.dir);
-      const tpPct = (best.tp_pct != null) ? best.tp_pct : dirPct(best.tp2, best.entry, best.dir);
-      const movePct = (best.pct != null) ? best.pct : dirPct(best.exit, best.entry, best.dir);
-      tip.style.display = 'block';
-      tip.style.left = Math.min(W - 260, mouseX + 14) + 'px';
-      tip.style.top = Math.max(12, mouseY - 125) + 'px';
-      tip.innerHTML = `<span class="tf-pill ${{pillCls(best.tf)}}">${{best.tf}} · ${{best.role || ''}}</span><br><b class="${{best.dir>0?'g':'r'}}">${{best.dir>0?'▲ LONG':'▼ SHORT'}}</b> · ${{best.trig}} (${{best.phase}})<br>目标形态: <b>${{best.src}}</b> · 动态R:R: <b>${{best.rr.toFixed(2)}}R</b><br>入场: <b>${{fmtPx(best.entry)}}</b> (${{best.et.slice(0,16)}})<br>止损: <b>${{fmtPx(best.sl)}} (${{fmtPct(slPct, 2)}})</b> &nbsp; 止盈: <b>${{fmtPx(best.tp2)}} (${{fmtPct(tpPct, 2)}})</b><br>出场: <b>${{fmtPx(best.exit)}}</b> (${{best.reason}})<br>入场→出场价差: <b class="${{wc}}">${{fmtPct(movePct, 2)}}</b><br>结果: <b class="${{wc}}">${{best.pnl>0?'+':'−'}} ${{best.r>=0?'+':''}}${{best.r.toFixed(2)}}R (${{best.pnl>=0?'+':''}}$${{best.pnl.toFixed(1)}})</b>`;
-    }} else {{
+      if (!pinnedTip) showTradeTooltip(best, mouseX, mouseY, false);
+    }} else if (!pinnedTip) {{
       tip.style.display = 'none';
     }}
   }} else {{
     const cb = candles[candles.length - 1];
     hud.innerHTML = `${{roleBadge}} <b>${{curSym}}</b> &nbsp; 最新: ${{cb[0]}} &nbsp; 收盘:<b class="${{cb[4]>=cb[1]?'g':'r'}}">${{fmtPx(cb[4])}}</b> &nbsp; HTF: <b>${{d.levels.dow}} | ${{d.levels.wave_phase}}</b>`;
-    tip.style.display = 'none';
+    if (!pinnedTip) tip.style.display = 'none';
   }}
 }}
 
 cv.addEventListener('wheel', e => {{
   e.preventDefault();
-  const n = curData().candles.length;
+  const d = curData();
+  if (!d) return;
+  const n = d.candles.length;
   const f = e.deltaY > 0 ? 1.25 : 0.80;
   const right = viewStart + viewCount;
   viewCount = Math.max(30, Math.min(n, Math.round(viewCount * f)));
@@ -1163,6 +1419,7 @@ window.addEventListener('mouseup', e => {{
         if (md < bd) {{ bd = md; best = h.t; }}
       }});
       if (best && best.tf && best.tf !== curTF) {{
+        hidePinnedTip();
         selectTF(best.tf, best.et);
       }}
     }}
@@ -1172,13 +1429,92 @@ window.addEventListener('mousemove', e => {{
   const rect = cv.getBoundingClientRect();
   mouseX = e.clientX - rect.left; mouseY = e.clientY - rect.top;
   if (isDrag) {{
-    const n = curData().candles.length;
+    const d = curData();
+    if (!d) return;
+    const n = d.candles.length;
     const dx = e.clientX - dragX;
-    const dBars = Math.round((dx / Math.max(rect.width - 80, 1)) * viewCount);
+    const dBars = Math.round((dx / Math.max(rect.width - 78, 1)) * viewCount);
     viewStart = Math.max(0, Math.min(n - viewCount, dragStart - dBars));
   }}
   draw();
 }});
+
+// Native Mobile Touch Gestures: 1-finger pan, 2-finger pinch zoom, tap to inspect trade
+cv.addEventListener('touchstart', e => {{
+  const d = curData();
+  if (!d) return;
+  if (e.touches.length === 1) {{
+    const t = e.touches[0];
+    touchPan = true;
+    pinchActive = false;
+    touchStartX = t.clientX;
+    touchDownX = t.clientX;
+    touchDownY = t.clientY;
+    touchStartBar = viewStart;
+  }} else if (e.touches.length === 2) {{
+    e.preventDefault();
+    touchPan = false;
+    pinchActive = true;
+    const t0 = e.touches[0], t1 = e.touches[1];
+    pinchDist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+    pinchViewCount = viewCount;
+    const rect = cv.getBoundingClientRect();
+    const midX = (t0.clientX + t1.clientX) * 0.5 - rect.left;
+    pinchCenterRatio = Math.max(0, Math.min(1, midX / Math.max(rect.width - 58, 1)));
+    pinchAnchorBar = viewStart + pinchCenterRatio * viewCount;
+  }}
+}}, {{passive: false}});
+
+cv.addEventListener('touchmove', e => {{
+  const d = curData();
+  if (!d) return;
+  const n = d.candles.length;
+  const rect = cv.getBoundingClientRect();
+  if (pinchActive && e.touches.length === 2) {{
+    e.preventDefault();
+    const t0 = e.touches[0], t1 = e.touches[1];
+    const dist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+    const scale = pinchDist / dist;
+    viewCount = Math.max(24, Math.min(n, Math.round(pinchViewCount * scale)));
+    viewStart = Math.max(0, Math.min(n - viewCount, Math.round(pinchAnchorBar - pinchCenterRatio * viewCount)));
+    hidePinnedTip();
+    draw();
+  }} else if (touchPan && e.touches.length === 1) {{
+    e.preventDefault();
+    const t = e.touches[0];
+    const dx = t.clientX - touchStartX;
+    const dBars = Math.round((dx / Math.max(rect.width - 58, 1)) * viewCount);
+    viewStart = Math.max(0, Math.min(n - viewCount, touchStartBar - dBars));
+    if (Math.hypot(t.clientX - touchDownX, t.clientY - touchDownY) > 10) hidePinnedTip();
+    draw();
+  }}
+}}, {{passive: false}});
+
+cv.addEventListener('touchend', e => {{
+  if (e.touches.length === 0) {{
+    const wasTap = touchPan && e.changedTouches.length === 1
+      && Math.hypot(e.changedTouches[0].clientX - touchDownX, e.changedTouches[0].clientY - touchDownY) < 10;
+    if (wasTap) {{
+      const rect = cv.getBoundingClientRect();
+      const cx = e.changedTouches[0].clientX - rect.left;
+      const cy = e.changedTouches[0].clientY - rect.top;
+      let best = null, bd = 34;
+      hitTrades.forEach(h => {{
+        const md = Math.min(Math.hypot(cx - h.xe, cy - h.ye), Math.hypot(cx - h.xx, cy - h.yx));
+        if (md < bd) {{ bd = md; best = h.t; }}
+      }});
+      if (best) {{
+        showTradeTooltip(best, cx, cy, true);
+      }} else {{
+        hidePinnedTip();
+        mouseX = cx; mouseY = cy;
+        draw();
+      }}
+    }}
+    touchPan = false;
+    pinchActive = false;
+  }}
+}}, {{passive: true}});
 window.addEventListener('resize', resize);
 (async () => {{
   initControls();

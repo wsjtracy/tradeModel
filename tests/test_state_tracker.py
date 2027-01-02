@@ -352,6 +352,10 @@ def test_interactive_html_tf_buttons_and_sync(tmp_path) -> None:
     assert "function selectSymbolAndTF(" in html
     assert "当前持仓与活跃信号" in html
     assert '"status":"OPEN"' in html
+    assert "@media (max-width: 900px)" in html
+    assert 'id="mob-nav"' in html
+    assert "touchstart" in html and "touchmove" in html
+    assert "function setMobileTab(" in html
 
 
 def test_fetch_klines_paginated_dedup_and_order(monkeypatch) -> None:
