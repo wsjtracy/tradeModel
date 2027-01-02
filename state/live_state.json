@@ -177,8 +177,8 @@
     }
   },
   "meta": {
-    "updated_at_utc": "2027-01-02 06:32 UTC",
-    "is_hourly": true,
+    "updated_at_utc": "2027-01-02 06:40 UTC",
+    "is_hourly": false,
     "last_hourly_utc_hour": "2027-01-02 06",
     "active_count": 0
   }
