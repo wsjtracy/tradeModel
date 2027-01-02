@@ -1,185 +1,185 @@
 {
   "entries": {
     "BTCUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "BTCUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "ETHUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "ETHUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "SOLUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "SOLUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "BNBUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "BNBUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "ZECUSDT:15M+1H": {
-      "last_processed_open_time": 1798875000000,
+      "last_processed_open_time": 1798875900000,
       "pending": null,
       "position": null
     },
     "ZECUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "ZECUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "HYPEUSDT:15M+1H": {
-      "last_processed_open_time": 1798875000000,
+      "last_processed_open_time": 1798875900000,
       "pending": null,
       "position": null
     },
     "HYPEUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "HYPEUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "ADAUSDT:15M+1H": {
-      "last_processed_open_time": 1798875000000,
+      "last_processed_open_time": 1798875900000,
       "pending": null,
       "position": null
     },
     "ADAUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "ADAUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "NEARUSDT:15M+1H": {
-      "last_processed_open_time": 1798875000000,
+      "last_processed_open_time": 1798875900000,
       "pending": null,
       "position": null
     },
     "NEARUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "NEARUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "INJUSDT:15M+1H": {
-      "last_processed_open_time": 1798875000000,
+      "last_processed_open_time": 1798875900000,
       "pending": null,
       "position": null
     },
     "INJUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "INJUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "SUIUSDT:15M+1H": {
-      "last_processed_open_time": 1798875000000,
+      "last_processed_open_time": 1798875900000,
       "pending": null,
       "position": null
     },
     "SUIUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "SUIUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "WLDUSDT:15M+1H": {
-      "last_processed_open_time": 1798875000000,
+      "last_processed_open_time": 1798875900000,
       "pending": null,
       "position": null
     },
     "WLDUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "WLDUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "KAITOUSDT:15M+1H": {
-      "last_processed_open_time": 1798875000000,
+      "last_processed_open_time": 1798875900000,
       "pending": null,
       "position": null
     },
     "KAITOUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "KAITOUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     },
     "DOGEUSDT:15M+1H": {
-      "last_processed_open_time": 1798875000000,
+      "last_processed_open_time": 1798875900000,
       "pending": null,
       "position": null
     },
     "DOGEUSDT:1H+4H": {
-      "last_processed_open_time": 1798869600000,
+      "last_processed_open_time": 1798873200000,
       "pending": null,
       "position": null
     },
     "DOGEUSDT:4H+1D": {
-      "last_processed_open_time": 1798848000000,
+      "last_processed_open_time": 1798862400000,
       "pending": null,
       "position": null
     }
   },
   "meta": {
-    "updated_at_utc": "2027-01-02 07:47 UTC",
+    "updated_at_utc": "2027-01-02 08:02 UTC",
     "is_hourly": true,
-    "last_hourly_utc_hour": "2027-01-02 07",
+    "last_hourly_utc_hour": "2027-01-02 08",
     "active_count": 0
   }
 }
